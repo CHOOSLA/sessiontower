@@ -60,6 +60,13 @@ resume, or relay it to a different agent**.
   `NO_COLOR` is honoured, text contrast is at least 4.5:1 on both light and dark terminal
   backgrounds, and a screen-reader mode prints a numbered list and plain prompts line by line
   with no redraws or animation, enabled by config or a command-line option.
+- Q: With thousands of sessions, does the list hold all of them? → A: Yes. The TUI list always
+  holds every session; only CLI output can be capped with `--limit`.
+- Q: When several words are typed, must they all be in one message? → A: No. Each word may be
+  found anywhere in the session: title, folder, agent name or any of the user's messages.
+- Q: After a Claude session is resumed from a copy placed under home, which file is the
+  session? → A: The copy. Claude continues in it, so it becomes the most complete copy and is
+  used directly from then on.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -121,8 +128,9 @@ each preview matches the session's actual last exchanges.
 
 ### User Story 3 - Relay a session to a different agent (Priority: P2)
 
-The user highlights a session and presses Tab. A centred picker shows one card per installed
-agent, with the current agent last ("new session of the same agent"). Choosing a card starts
+The user highlights a session and presses Tab. A centred picker shows one card per supported
+agent (agents that are not installed appear disabled), with the session's own agent last ("new
+session of the same agent"). Choosing a card starts
 that agent in the session's project folder, already given the context of the original
 conversation, so the user can continue the task there. Esc returns to the list with the same
 filter and selection.
@@ -144,7 +152,7 @@ right folder and its first reply shows it knows what the original conversation w
    conversation through it instead, with the same result.
 3. **Given** the picker is open, **When** the user presses Esc, **Then** the list reappears
    with the same filter text and the same session selected.
-4. **Given** the terminal is too small for the card picker, **When** Tab is pressed,
+4. **Given** the terminal is smaller than 80 columns × 24 rows, **When** Tab is pressed,
    **Then** a compact text picker is shown instead.
 5. **Given** a session in which the user pasted an API key, **When** it is relayed, **Then**
    the picker said the conversation will be read by the target agent, and the transcript the
@@ -219,10 +227,11 @@ topic; confirm it is found and its transcript is read.
 - The session's recorded folder no longer exists and the agent can only resume sessions recorded
   under the current folder (Claude Code): the tool places a copy where the agent looks, never
   overwriting a copy there that is longer or has diverged from the source, and says so
-  (Constitution II).
+  (Constitution II). From then on that copy is where the agent continues the session, so it
+  becomes the session's most complete copy and later resumes use it directly.
 - Sub-agent / background-task transcripts are hidden from the list.
-- Thousands of sessions: the list still opens within budget; older entries load on scroll or
-  search.
+- Thousands of sessions: the list holds every session and still opens and filters within
+  budget (SC-001).
 - Non-ASCII titles (Korean, CJK, emoji) align correctly and truncate on character boundaries.
 - The target agent for relay is not installed: its card is shown disabled with the reason.
 - The target agent is not allowed to run the load command (permission prompt declined, sandbox
@@ -243,14 +252,17 @@ topic; confirm it is found and its transcript is read.
 ### Functional Requirements
 
 - **FR-001**: System MUST discover sessions of Claude Code, Codex CLI and Antigravity CLI from
-  their default locations and from each agent's documented location overrides.
+  their default locations, from each agent's documented location overrides where the agent
+  has one, and from a location set in the tool's configuration.
 - **FR-002**: System MUST open with all discovered sessions from every folder in one list with
   agent, title, project folder and relative last-active time, ordered by last activity.
-- **FR-003**: Users MUST be able to filter the list by typed text. Title, folder and agent name
-  are matched fuzzily; the user's own messages in the session are matched when every typed word
-  appears in them (case-insensitive), searching at least the first 2,000 characters of each
-  message. Assistant replies are not matched in v1. When a session matches only through a user
-  message, the list MUST show that message's matching line so the user sees why it matched.
+- **FR-003**: Users MUST be able to filter the list by typed text. A session matches when every
+  typed word is found in it: either fuzzily in its title, folder or agent name, or
+  (case-insensitive) in any of the user's own messages in that session — the words may be in
+  different messages. At least the first 2,000 characters of each message are searched.
+  Assistant replies are not matched in v1. When some words matched only through messages, the
+  list MUST show the line of the message containing the most of those words, so the user sees
+  why it matched.
 - **FR-004**: System MUST show a preview of the selected session: title, start–end time, user
   turn count, working folder, and the last exchanges (default 8) with speaker labels.
 - **FR-005**: Users MUST be able to resume the selected session in its original agent and
@@ -259,8 +271,7 @@ topic; confirm it is found and its transcript is read.
   folder from the same list, choosing the agent in the same picker used for relay.
 - **FR-007**: Users MUST be able to relay the selected session to any installed agent,
   including a new session of the same agent, through a card picker operated by keyboard, where
-  any card can be chosen with a single key. Keys are defined in the key contract
-  ([contracts/keys.md](contracts/keys.md)).
+  any card can be chosen with a single key (its number).
 - **FR-008**: A relay MUST start the target agent in the session's folder with a short opening
   message that identifies the source session (agent, short id, title) and asks the agent to
   load and continue it using a read-only command included in the message. The relay MUST NOT
@@ -301,9 +312,9 @@ topic; confirm it is found and its transcript is read.
 - **FR-021**: Colour MUST never be the only way information is shown: every agent is also
   identified by its name or glyph as text, and selection is shown by more than colour. The tool
   MUST honour `NO_COLOR`. Any colour it applies to text MUST have at least 4.5:1 contrast
-  against the terminal's actual background, light or dark; when the background cannot be
-  determined, the tool MUST use only the terminal's own default colours plus bold and reverse
-  video.
+  against the terminal's background as detected at that launch, or as declared by the user in
+  config; when the background is neither detected nor declared, the tool MUST use only the
+  terminal's own default colours plus bold and reverse video.
 - **FR-022**: A screen-reader mode MUST offer the whole flow (filter, choose, resume, relay,
   choose target) as plain line-by-line output with numbered choices, without screen redraws,
   cursor movement or animation; it MUST be enabled by config or a command-line option and MUST

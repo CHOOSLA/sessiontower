@@ -28,9 +28,12 @@ numbered answers, research R17). Typed printable characters always go to the fil
 | Enter | Choose the highlighted card |
 | Esc | Back to the list with the same filter and selection |
 
-Card order: installed agents other than the source agent first, in configured order, then the
-source agent ("new session of the same agent"). The first card is highlighted on open.
-Disabled cards (agent not installed) are shown with the reason and cannot be chosen.
+Card order (relay picker): the supported agents other than the source agent first, in the
+built-in order Claude Code, Codex, Antigravity, then the source agent ("new session of the
+same agent"). New-session picker (Ctrl+O): the same built-in order, with no source agent. The
+first enabled card is highlighted on open. Agents that are not installed are shown as disabled
+cards with the reason and cannot be chosen. The card picker needs at least 80 columns × 24
+rows; below that a compact one-line-per-agent text picker with the same numbers is shown.
 
 ## Keystroke budget (SC-003)
 

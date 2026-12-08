@@ -7,8 +7,8 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 ## Prerequisites
 
 - Real sessions from Claude Code, Codex CLI and Antigravity CLI where available, or the
-  fixture corpus: `cargo xtask corpus --sessions 1000 --out <dir>` and point each agent's
-  location override there. Relay scenarios need at least two agents installed; scenario 19
+  fixture corpus: `cargo xtask corpus --sessions 1000 --out <dir>` and point each agent at it
+  through its `agents.<id>.root` config key. Relay scenarios need at least two agents installed; scenario 19
   needs exactly one.
 - The built binary on PATH (`cargo build --release` or a release install).
 
@@ -20,35 +20,42 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
    newest first; ids match what each agent's own picker shows; the JSON matches the shape in
    the CLI contract. (FR-002, FR-010)
 3. **TUI budget** — run `agent-relay` twice on the 1,000-session corpus; after the second run
-   `doctor --json` shows `last_launch_ms.first_frame` ≤ 50. (SC-001, Constitution IV)
+   `doctor --json` shows `last_launch.first_frame_ms` ≤ 50. (SC-001, Constitution IV)
 4. **Filter + preview** — type part of a known title; the session is selected; its preview
    shows the same last exchanges as `agent-relay show <ref> --brief`. Then type two words you
-   wrote in some session whose title contains neither: that session appears with the matching
-   message line under it; `agent-relay search "<words>" --json` returns it with `via_message`
-   set. Move away and back to it: `doctor --json` shows `preview_cached_max` ≤ 30.
+   wrote in two different messages of a session whose title contains neither: that session
+   appears with a matching message line under it; `agent-relay search "<words>" --json` returns
+   it with `via_message` set. Select a session whose transcript is about 25 MB for the first
+   time, then move away and back to it: `doctor --json` shows `preview_first_max_ms` ≤ 300
+   (with `preview_first_bytes` ≈ 25 MB) and `preview_cached_max_ms` ≤ 30.
    (FR-003, FR-004, SC-002)
 5. **Resume** — Enter on a Codex session: Codex opens that session in its folder. Repeat with a
    Claude session whose recorded folder was deleted: it opens from home, resumes, and the user
-   sees the "placed a copy" notice; the original file's hash is unchanged. (FR-005, FR-009)
+   sees the "placed a copy" notice; the original file's hash is unchanged. Add one message
+   and exit, then list again: the session appears once, now pointing at the copy; resume it
+   again: it opens directly, with no new copy and no refusal. (FR-005, FR-009)
 6. **Relay** — with no skill, MCP server or hook installed in Codex: Tab on a Claude session →
    press Codex's card number → Codex starts in the session folder, runs the load command,
    reads every page, and its first answer names at least one decision, one file path and the
    next step from the original conversation. `agent-relay relay <ref> --to codex --print`
    shows the same command; the opening message has no transcript body and is ≤ 1,200
    characters. Esc in the picker returns to the list with filter and selection intact. Repeat
-   with targets Claude Code and Antigravity. Hash every file under the target agent's store
-   before and after: unchanged except the new session the agent itself creates.
+   with targets Claude Code and Antigravity. Record which files under the target agent's store
+   change during the relay, then start that agent directly with the same opening message and
+   record again: the two sets are the same (the tool adds no writes of its own).
    (FR-007, FR-008, FR-009, SC-003)
 7. **Transcript** — on a fixture session containing a Claude compaction summary, duplicate
    records, tool calls and a sub-agent: `show <ref> --transcript` pages are each ≤ 20,000
    characters, end with the correct next command, concatenate to the same turns as
-   `show <ref> --format json`, show each tool call as one line, and contain none of the
+   `show <ref> --json`, show each tool call as one line, and contain none of the
    excluded records. (FR-016)
 8. **Integrations** — for each target in `integrate`, paste the snippet, press the key, reach
    the list, quit, and land back where you were. In tmux and Zellij, resume a session and exit
    the agent: the popup closes. (FR-012, Story 4)
-9. **Offline** — run scenarios 2–6 with networking disabled; all pass; a packet capture shows
-   no traffic from the process. (FR-011)
+9. **Offline** — with networking disabled, run scenarios 1–5, 7, 11 and
+   `relay <ref> --to codex --print`: all pass (starting an agent is out of scope, since agents
+   need their own network). A packet capture shows no traffic from the `agent-relay` process
+   during scenarios 1–13. (FR-011)
 10. **Drift** — corrupt one record type in a fixture; `cargo test` fails with the adapter
     and record named; listing the same data still succeeds with `warnings: 1`. (Constitution III)
 11. **Folder scope** — open the TUI from a project folder: sessions of every folder are listed,
@@ -73,7 +80,9 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 15. **Colour** — run with `NO_COLOR=1`; then in a light terminal theme; then in a terminal that
     answers neither OSC 11 nor sets `COLORFGBG`: agents and the selected row are identifiable
     in all three, the last one uses no palette colours, and the contrast unit test passes for
-    both palettes and the tinted-background fallback. (FR-021, SC-009)
+    both palettes and the tinted-background fallback. Launch once in a dark theme, switch the
+    terminal to a light theme and launch again: within a second of the first frame the screen
+    is redrawn with the light palette. (FR-021, SC-009)
 16. **Screen reader** — `agent-relay --screen-reader`: find a session by typing, choose it by
     number, relay it to another agent by number; the output has no escape sequences other
     than plain newlines (checked by snapshot). Repeat once with NVDA on Windows and once with
@@ -81,7 +90,7 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 17. **New session** — in the list press Ctrl+O, press a card number: that agent starts a new
     session in the current folder with no opening message. (FR-006)
 18. **Reduce motion** — set `ui.reduce_motion = true`: the picker shows still monograms; with
-    it off, `doctor --json` shows `animation_frame_max` ≤ 5 after opening the picker.
+    it off, `doctor --json` shows `animation_frame_max_ms` ≤ 5 after opening the picker.
     (FR-014, Constitution IV)
 19. **Single agent** — with only Codex installed (others removed from PATH and their stores
     absent): the list opens with Codex sessions and no errors; the picker shows other agents
@@ -89,8 +98,8 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 20. **Relocation guard** — for a Claude session whose folder was deleted, place a longer copy,
     then a diverged copy (same length, different bytes) at the home slug: resume is refused
     with an explanation each time and neither copy is changed. (FR-009, Constitution II)
-21. **Memory** — with the 1,000-session corpus, open the list and leave it idle 10 s:
-    `doctor --json` shows `last_launch_rss_mb` < 30. (SC-005)
+21. **Memory** — with the 1,000-session corpus, open the list and leave it idle 10 s, then quit:
+    `doctor --json` shows `last_launch.rss_idle_mb` < 30. (SC-005)
 22. **Config overrides** — set a different glyph, colour and `start` command for Codex in
     `config.toml`: the list and picker show the new glyph and colour, and
     `relay <ref> --to codex --print` uses the new command. Add an unknown key: the tool still

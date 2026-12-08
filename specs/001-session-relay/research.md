@@ -74,8 +74,20 @@ formats is officially documented, hence fixtures (Constitution III).
 |-------|---------------------|--------------|--------------|--------|--------------------|
 | Claude Code | `~/.claude/projects/<slug>/` (`CLAUDE_CONFIG_DIR`) | `<uuid>.jsonl`; `agent-*.jsonl` and `<id>/subagents/` are sub-agents | summary / first user prompt | `claude --resume <id>` | `claude -n <name> <prompt>` |
 | Codex CLI | `~/.codex/sessions/**/rollout-*.jsonl`, `archived_sessions/` (`CODEX_HOME`) | `rollout-<ts>-<uuid>.jsonl` | `session_index.jsonl` thread name / first prompt | `codex resume <id>` | `codex <prompt>` |
-| Antigravity CLI | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` (override variable unverified; `AGY_HOME` assumed until checked) | per-conversation dir | `annotations/<id>.pbtxt` `title:` (octal-escaped UTF-8) | `agy --conversation <id>` | `agy -i <prompt>` |
+| Antigravity CLI | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` (no location override exists; config `agents.agy.root`) | per-conversation dir | `annotations/<id>.pbtxt` `title:` (octal-escaped UTF-8) | `agy --conversation <id>` | `agy -i <prompt>` |
 
+- **Antigravity facts checked on 2026-12-09 (agy 1.5.26, Windows)**: `agy --help` lists
+  `--conversation <id>` (resume) and `-i`/`--prompt-interactive` (start with a prompt and stay
+  interactive). Neither the help nor the binary's environment-variable names include a data
+  location override, so FR-001's "documented overrides" means none for Antigravity; the config
+  key `agents.agy.root` is the only way to point it elsewhere (also used by fixtures). The
+  store has both `brain/` and `conversations/`, and the changelog mentions a changed default
+  location for conversations, so **phase 1 starts with a store-layout spike**: confirm which
+  directory holds transcripts and titles on each OS and record a fixture per layout. Fallback
+  if the layout differs by version: the adapter supports both layouts, chosen by what exists.
+- **Rationale for the table**: these locations and commands are what the owner's prototype
+  has used daily on three OSes; none is officially documented, which is why fixtures and the
+  drift job exist (Constitution III, R12).
 - **Claude Code resume quirk**: `claude --resume` only searches the project folder derived from
   the *current* directory (slug = every non-alphanumeric char → `-`). Resume normally runs in
   the recorded folder, so the slug matches. Only when that folder no longer exists (the session
@@ -83,7 +95,11 @@ formats is officially documented, hence fixtures (Constitution III).
   case only, place a byte-identical copy at the home slug; never overwrite a copy there that is
   longer than the source or has diverged from it (is not a byte prefix of the source); if such
   a copy exists, resume is refused with an explanation (prototype `prepare_claude`,
-  Constitution II). The user is told whenever a copy is placed.
+  Constitution II). The user is told whenever a copy is placed. After that, Claude appends to
+  the copy, so the copy becomes the longest file for that id; de-duplication (largest file)
+  then lists the copy as the session, and later resumes from home use it directly without a
+  new copy. The guard only ever compares a candidate copy with the current source, so it
+  never refuses a copy that is itself the source.
 - **Duplicates**: the same id can appear twice on one machine (e.g. a Claude session resumed
   from another folder); list it once, using the largest file.
 - **Sessions from other machines**: out of v1 (spec Clarifications Q4). Neither Claude Code nor
@@ -140,8 +156,15 @@ formats is officially documented, hence fixtures (Constitution III).
     enhancement, not v1.
 - **Failure mode**: if the agent cannot run the command (permission declined, misconfigured
   sandbox), the opening message asks it to say so instead of guessing (spec Edge Cases).
-- **Unverified**: the Antigravity CLI path was not tested (quota); interactive (non `-p`) runs
-  may show one permission prompt before the command runs.
+- **Antigravity relay (tested 2026-12-09, agy 1.5.26, `--print --sandbox`)**: a 455-character
+  opening message with a paged load command (3 pages of ≤ 20,000 chars, each ending with the
+  next-page command). The agent ran all three pages without being told the page count and
+  answered all three test questions correctly, including the open decision at the very end of
+  the transcript and the exact file paths; 108 s end to end. Sandbox mode did not block the
+  read-only command.
+- **Interactive runs**: tests ran in non-interactive print mode. In a normal interactive start
+  the agent may ask the user once to allow the load command; that prompt belongs to the agent
+  and is outside SC-003's count.
 
 ## R7. Launching the agent from the launcher
 
@@ -152,8 +175,9 @@ formats is officially documented, hence fixtures (Constitution III).
   `after_exit = "shell" | "close"` and `use_shell = true | false`.
 - **Rationale**: Prototype lessons — terminals spawn launchers with a minimal GUI PATH (macOS),
   and users wrap agents in shell functions; running through a login shell finds them.
-- **Popups**: integrations that open a popup or floating pane (tmux, Zellij) pass
-  `--after-exit close`, so the popup closes when the agent exits instead of staying open on a
+- **Popups and shell widgets**: integrations that open a popup or floating pane (tmux,
+  Zellij) or run from a shell key widget pass `--after-exit close`, so the popup closes, or
+  the user returns to the same prompt, when the agent exits instead of landing in a nested
   shell.
 - **Alternatives considered**: spawning the agent directly without a shell (misses aliases and
   profile PATH); asking the terminal to open a new tab for the agent (terminal-specific, breaks
@@ -227,11 +251,13 @@ formats is officially documented, hence fixtures (Constitution III).
 
 ## R13. Search over the user's own messages
 
-- **Decision** (spec Clarifications Q2): the filter matches title, folder and agent name
-  fuzzily (nucleo), and the session's user messages by case-insensitive substring: every
-  whitespace-separated word of the query must occur in the session's searchable text. When a
-  session matches only through a message, the row shows that message's matching line,
-  truncated around the hit.
+- **Decision** (spec Clarifications Q2, FR-003): the query is split into words (`dir:<text>`
+  is taken out first, R14). Each remaining word must match somewhere in the session: fuzzily
+  (nucleo) in title, folder or agent name, or as a case-insensitive substring in any of the
+  user's messages — different words may hit different messages. Ranking: sessions where all
+  words hit fields first (by fuzzy score), then sessions needing messages, then recency. For
+  the latter, the row shows the line of the message containing the most message-matched words,
+  truncated around the first hit.
 - **Bounds**: per session, store the cleaned text of each user message up to its first 2,000
   characters (pasted logs are cut; FR-003 states this limit) — typically a few KB per session,
   kept in the index (R3).
@@ -258,9 +284,9 @@ formats is officially documented, hence fixtures (Constitution III).
 ## R15. Secret masking and cross-vendor notice
 
 - **Decision** (spec Clarifications, Q6; FR-018): one masker (`mask.rs`) is applied at every
-  exit point where text leaves the tool for another program or agent: transcript pages,
-  `--format json`, `list`/`search` JSON (titles, `via_message`) and the relay opening message
-  (title). Matches become `[secret masked]`. The TUI's own screen is not masked (it never
+  exit point where text leaves the tool for another program or agent: `show` in every form
+  (`--transcript` pages, `--brief`, `--json`), `list`/`search` output (titles, `via_message`)
+  and the relay opening message (title). Matches become `[secret masked]`. The TUI's own screen is not masked (it never
   leaves the machine). The card picker footer reads "<target> will read this conversation
   (secrets in known formats are masked)".
 - **Patterns (v1)**: well-known prefixed keys and tokens (e.g. `sk-…`, `sk-ant-…`, `ghp_…`,
@@ -292,6 +318,9 @@ formats is officially documented, hence fixtures (Constitution III).
     `YYYY-MM-DD HH:MM` in local time, which reads correctly in every locale.
   - Text width: every cell computation uses `unicode-width` (as ratatui does); truncation cuts
     on grapheme boundaries (`unicode-segmentation`) and adds `…` only when it fits.
+- **Rationale**: the relay opening message decides the language the receiving agent answers
+  in, so it must follow the user's language; Fluent is the Rust ecosystem's maintained
+  localisation system and keeps translations to one file per language.
 - **CI check**: every `.ftl` file is compared with `en.ftl`; missing keys fail the build for
   shipped languages (SC-008) and are listed for community ones.
 - **Alternatives considered**: gettext `.po` (needs tooling, weaker on plurals for some
@@ -308,15 +337,19 @@ formats is officially documented, hence fixtures (Constitution III).
     - Exact background known (OSC 11): pick the palette by luminance, then check each palette
       colour against that exact background and replace any below 4.5:1 with the terminal's
       default foreground (FR-021 holds on tinted themes such as Solarized).
-    - Only light/dark known (`COLORFGBG`): use that palette.
+    - Only light/dark known (`COLORFGBG`) or declared (`ui.theme = light|dark`): use that
+      palette; its colours are verified against white or black respectively, which is the
+      background the user declared (FR-021 "as declared").
     - Unknown: no palette colours at all — terminal default colours plus bold, reverse and
       markers, the same rendering as `NO_COLOR` (FR-021).
     Body text always uses the terminal's own default colours; palette colours are accents.
-    To protect the 50 ms first-frame budget (Constitution IV), the detected background is
+    To protect the 50 ms first-frame budget (Constitution IV), the last detected background is
     remembered per terminal (keyed by `TERM_PROGRAM`, `TERM`, `COLORFGBG`) in the **state**
-    directory — not the cache directory, which Constitution V reserves for data already in the
-    agents' stores — and the first frame uses it; the OSC 11 query runs only when nothing is
-    remembered.
+    directory and the first frame uses it. On every launch the OSC 11 query is then sent once
+    in the background after the first frame; if the answer differs (the user changed theme),
+    the palette is recomputed and the screen redrawn in place, and the remembered value
+    updated (Constitution IV allows stale data first if replaced in place). With nothing
+    remembered, the first frame uses no palette colours until the answer arrives.
   - **`NO_COLOR`** (no-color.org): when set and non-empty, no colour is emitted; bold, reverse
     and markers carry the meaning.
   - **Screen-reader mode** (`--screen-reader` or `ui.screen_reader = true`): a separate plain
@@ -326,6 +359,9 @@ formats is officially documented, hence fixtures (Constitution III).
     relay / preview) → for relay, numbered targets. It shares the compact picker's text and
     the CLI's commands, so it adds a front-end, not new logic (Constitution VI).
   - **Reduce motion** stays as specified; screen-reader mode implies it.
+- **Rationale**: a full-screen TUI that relies on colour and constant redraws excludes
+  colour-blind users, light-theme users and screen-reader users; the measures above cost a
+  front-end and two palettes, not new core logic.
 - **Testing**: palette contrast computed in a unit test (WCAG relative-luminance formula),
   including the per-colour fallback against sample tinted backgrounds;
   screen-reader mode covered by snapshot tests of its exact output; a manual pass with NVDA

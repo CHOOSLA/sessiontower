@@ -7,11 +7,12 @@ Every key is optional; absent file = defaults.
 ```toml
 [ui]
 language = "auto"        # auto = OS setting; or a tag like "en", "ko" (UI and relay message)
-theme = "auto"           # auto | dark | light (auto asks the terminal for its background)
+theme = "auto"           # auto | dark | light (auto asks the terminal for its background on every
+                         # launch; dark/light declare it, and the palette is checked against black/white)
 screen_reader = false    # plain line-by-line front-end; implies reduce_motion
 reduce_motion = false    # card art static
 preview = "right"        # right | bottom | hidden
-list_limit = 500
+                         # the list always holds every session (FR-002); `list --limit N` caps CLI output only
 
 [launch]
 use_shell = true         # run agent through login shell (aliases/PATH)
@@ -31,6 +32,7 @@ start = "codex {prompt}"
 
 [agents.agy]
 art = "~/my-art/agy.frames"   # user-supplied frames file or .svg outline
+root = "~/.gemini/antigravity-cli"   # Antigravity has no location variable; this key is the only override
 
 [keys]                       # defaults and meanings: contracts/keys.md
 resume = "enter"

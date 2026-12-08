@@ -11,8 +11,8 @@ What stays open afterwards follows `launch.after_exit` (research R7):
   choosing closes the tab.
 - Popups and floating panes (tmux, Zellij): the snippet passes `--after-exit close`, so the
   popup closes when the agent exits or the list is closed.
-- Shell key widgets: the agent runs in the current prompt; when it exits, the user is back at
-  that prompt.
+- Shell key widgets: the widget runs `agent-relay --after-exit close` in the current shell;
+  when the agent exits, the user is back at that same prompt (no nested shell).
 
 | Target | Mechanism | Default key |
 |--------|-----------|-------------|
@@ -21,8 +21,8 @@ What stays open afterwards follows `launch.after_exit` (research R7):
 | Zellij | keybind `Run "agent-relay" "--after-exit" "close" { floating true; close_on_exit true }` | Alt+R |
 | kitty | `map ctrl+shift+r launch --type=tab --cwd=current agent-relay` | Ctrl+Shift+R |
 | Windows Terminal | action `wt -w 0 nt -d . agent-relay` bound in settings.json | Ctrl+Shift+R |
-| zsh / bash / fish / PowerShell | key widget that runs `agent-relay` in the current prompt | Ctrl+X R |
+| zsh / bash / fish / PowerShell | key widget that runs `agent-relay --after-exit close` in the current prompt | Ctrl+X R |
 
 Contract checks (CI smoke test): each snippet parses in its host format where a linter exists,
-and the command it runs is exactly `agent-relay` (plus cwd and, for popups,
+and the command it runs is exactly `agent-relay` (plus cwd and, for popups and shell widgets,
 `--after-exit close`), so upgrading the binary never requires editing user config.

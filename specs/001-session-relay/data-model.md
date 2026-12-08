@@ -5,7 +5,7 @@ All entities are in-memory structures in `relay-core`. Persisted files, and noth
 | Where | What | Constitution |
 |-------|------|--------------|
 | cache dir | `IndexEntry`, `BriefCache`, Antigravity title cache — derived only from agent stores | V |
-| state dir | `TerminalTheme`, `LaunchStats` — small records that are not agent data | V (not caches) |
+| state dir | `TerminalTheme`, `LaunchStats` — small records that are not agent data and contain no transcript text | V does not cover non-cache files; listed in Complexity Tracking for transparency |
 | config dir | `config.toml`, written only by the user | — |
 | agent stores | Claude relocation copy when a session's recorded folder is gone (R5); optional skill folder on `skill install` (R9) | II, Complexity Tracking |
 
@@ -44,7 +44,7 @@ new variants with an adapter.
 | first_at / last_at | timestamp | last_at = time of last user or assistant message (not file mtime) |
 | user_turns | u32 | count of real user prompts (commands/system injections excluded) |
 | user_texts | Vec<string> | cleaned user messages, each cut to its first 2,000 chars; search only (FR-003, research R13) |
-| transcript | path | the file chosen after de-duplication (largest) |
+| transcript | path | the file chosen after de-duplication (largest); after a relocated resume this is the relocated copy (research R5) |
 | is_subagent | bool | hidden from list when true |
 | parse_warnings | u32 | unknown/invalid records skipped |
 
@@ -83,11 +83,12 @@ The same masker applies to every machine-readable output and the opening message
 | Field | Type | Notes |
 |-------|------|-------|
 | session | (AgentId, id) | |
-| score | i64 | fuzzy score on title/folder/agent; message-only hits rank below field hits, then by recency |
-| via_message | string? | the matching user-message line, set when the session matched only through a message |
+| score | i64 | fuzzy score of words matched in title/folder/agent; sessions needing messages rank below sessions matched by fields alone, then by recency |
+| via_message | string? | line of the user message containing the most message-matched words; set when any word matched only through messages |
 
-Query grammar: whitespace-separated words; `dir:<text>` narrows by folder substring; all words
-must match (research R13, R14).
+Query grammar: whitespace-separated words; `dir:<text>` narrows by folder substring; every
+other word must match in a field (fuzzy) or in any user message (substring) — different words
+may match different messages (FR-003, research R13, R14).
 
 ## ListScope
 
@@ -109,31 +110,33 @@ State: `Composed → Launched` (no persistence; dry-run prints `command`).
 
 ## IndexEntry (persisted)
 
-`cache_dir/agent-relay/index-v{N}.bin` — map transcript path → { size, mtime_ns, parse
+`cache_dir/index-v{N}.bin` — map transcript path → { size, mtime_ns, parse
 offset (for append-only tail parsing), Session snapshot incl. `user_texts` }. Bumping N
 invalidates.
 Atomic write (temp + rename).
 
 ## BriefCache (persisted)
 
-`cache_dir/agent-relay/brief/<hash(path,size,mtime,title)>.txt`, LRU-pruned to 50 MB.
+`cache_dir/brief/<hash(path,size,mtime,title)>.txt`, LRU-pruned to 50 MB.
 
 ## Agent-specific title cache (persisted)
 
-`cache_dir/agent-relay/titles-agy.bin` — pbtxt path → (size, mtime_ns, title). Rebuilt
+`cache_dir/titles-agy.bin` — pbtxt path → (size, mtime_ns, title). Rebuilt
 lazily; entries for deleted files dropped.
 
 ## TerminalTheme (persisted, state dir)
 
 `state_dir/terminal-theme.toml` — key `(TERM_PROGRAM, TERM, COLORFGBG)` → { background RGB or
-`light`/`dark`, detected_at }. Read before the first frame; written after an OSC 11 query
-(research R17). Deleting it only causes one re-query.
+`light`/`dark`, detected_at }. Read before the first frame; re-checked by one OSC 11 query
+after the first frame on every launch and updated when the answer differs (research R17).
+Deleting it only means the first frame of the next launch uses no palette colours.
 
 ## LaunchStats (persisted, state dir)
 
 `state_dir/last-launch.json` — { first_frame_ms, refresh_ms, preview_cached_max_ms,
-animation_frame_max_ms, rss_mb_max, at }. Overwritten at each TUI exit; read by `doctor` and
-the CI budget check (Constitution IV, SC-005).
+preview_first_max_ms (with the size of that transcript), animation_frame_max_ms, rss_idle_mb
+(sampled after 5 s without input), at }. Overwritten at each TUI exit; read by `doctor` and the
+CI budget check (Constitution IV, SC-002, SC-005).
 
 ## SkillMarker (in the skill folder)
 

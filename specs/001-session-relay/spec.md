@@ -1,0 +1,299 @@
+# Feature Specification: Session Relay — find, resume and hand off coding-agent sessions
+
+**Feature Branch**: `001-session-relay`
+
+**Created**: 2026-12-09
+
+**Status**: Draft
+
+**Input**: User description: "Generalise my personal setup — one hotkey opens a list of past
+Claude Code, Codex and Antigravity conversations with a preview; Enter resumes one, Tab hands it
+off to another agent through an animated three-card picker — so that as many people as possible
+can use it, without running several heavy agent desktop apps side by side."
+
+## Context
+
+Developers now use more than one terminal coding agent. Each agent keeps its own history and
+offers only its own picker (`claude --resume`, `codex resume`, …), scoped to one agent and
+often to one directory. Seeing several conversations at once means opening several desktop
+apps, which is slow and memory-hungry. Existing open-source tools either browse history *or*
+move a session between agents, but not both in one flow: the leading browser (fast-resume)
+resumes only in the original agent, and the relay tools assume the source session is still open
+or require installing skills, MCP servers or hooks.
+
+This feature delivers one fast, local, terminal-native flow: **see every session → preview →
+resume, or relay it to a different agent**.
+
+## Clarifications
+
+### Session 2026-12-09
+
+- Q: When a session is relayed, how does the receiving agent get the previous conversation's
+  context? → A: The target agent is started with a short opening message asking it to load and
+  continue the source conversation, and the message contains the read-only command that prints
+  that conversation's cleaned transcript. The receiving agent reads the transcript and
+  summarises it itself. Nothing has to be installed; the companion skill is optional. The
+  transcript excludes compaction summaries and duplicated records. (Evidence: the owner's
+  existing setup works this way; on 2026-12-09 fresh Claude Code and Codex sessions given this
+  message recovered decisions, file paths and next steps, while sessions given only an excerpt
+  could not name any file path.)
+- Q: When the user types in the list, what text is matched? → A: Title, folder and agent name,
+  plus every message the user typed in that session. Assistant replies are not searched in v1,
+  so no separate full-text index is needed and the first-frame budget is kept.
+- Q: Which agents does v1 support? → A: Claude Code, Codex CLI and Antigravity CLI. Other
+  agents (Gemini CLI, OpenCode, …) are added after v1 as new adapters; the adapter structure
+  must not need changes elsewhere to add one.
+- Q: Does v1 handle sessions that arrive from other machines through sync? → A: No. v1 handles
+  sessions stored on this machine and assumes no sync method, because how and in what layout
+  users sync is unknown (neither Claude Code nor Codex syncs natively; third-party tools each
+  differ). Only sync-independent cases are handled: a missing recorded folder falls back to home
+  with a notice, and a session id seen twice is listed once. Cross-machine sync is out of scope.
+- Q: In what order does the list open? → A: All sessions from every folder, newest first (the
+  common pattern of cross-agent browsers such as fast-resume and agent-sessions; the agents' own
+  pickers already cover "this folder only"). One key narrows the list to sessions of the current
+  folder and back, and typing `dir:<text>` in the filter narrows by folder.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Find and resume any past session from one list (Priority: P1)
+
+A developer presses one key (or types one short command) in any terminal. A full-screen list
+appears showing recent sessions from every installed agent, newest first, each with agent,
+title, project folder and "last active" time. They type a few letters to filter, look at a
+preview of the selected session, and press Enter. The original agent opens that session in the
+session's own project folder.
+
+**Why this priority**: This alone replaces three separate per-agent pickers and is the
+everyday entry point. Every other story builds on the list.
+
+**Independent Test**: With histories from at least two agents on disk, launch, filter to a
+session from each agent, press Enter, and confirm the right agent resumes the right session
+in the right folder.
+
+**Acceptance Scenarios**:
+
+1. **Given** sessions exist for Claude Code, Codex and Antigravity, **When** the user launches
+   the list, **Then** sessions from all three appear in one list ordered by last activity.
+2. **Given** the list is open, **When** the user types part of a title, folder name, or
+   something they once asked in that session, **Then** only matching sessions remain and the
+   best match is selected.
+3. **Given** a session is selected, **When** the user presses Enter, **Then** the list closes
+   and that agent resumes that session with the session's project folder as working directory.
+4. **Given** a session's project folder no longer exists, **When** the user resumes it,
+   **Then** it resumes from the home folder and the user is told why.
+5. **Given** only one agent is installed, **When** the user launches the list, **Then** the
+   tool works with that agent alone and shows no errors about the others.
+6. **Given** the list was opened from a project folder, **When** the user presses the
+   folder-toggle key, **Then** only that folder's sessions remain, and pressing it again shows
+   all sessions with the same session still selected.
+
+---
+
+### User Story 2 - Preview a session before opening it (Priority: P1)
+
+While moving through the list, a side pane shows a short brief of the highlighted session:
+title, time span, number of user turns, working folder, and the last few exchanges.
+
+**Why this priority**: Titles are often vague ("fix bug"). Without a preview users open the
+wrong session, which costs far more time than the list saves.
+
+**Independent Test**: Move the selection through ten sessions of different agents and confirm
+each preview matches the session's actual last exchanges.
+
+**Acceptance Scenarios**:
+
+1. **Given** a session is highlighted, **When** the selection settles, **Then** the preview
+   shows its last exchanges labelled by speaker.
+2. **Given** a very large session (tens of MB), **When** it is previewed a second time,
+   **Then** the preview appears without a noticeable wait.
+3. **Given** a narrow terminal, **When** the user toggles the preview, **Then** it hides or
+   shows without losing the selection.
+
+---
+
+### User Story 3 - Relay a session to a different agent (Priority: P2)
+
+The user highlights a session and presses Tab. A centred picker shows one card per installed
+agent, with the current agent last ("new session of the same agent"). Choosing a card starts
+that agent in the session's project folder, already given the context of the original
+conversation, so the user can continue the task there. Esc returns to the list with the same
+filter and selection.
+
+**Why this priority**: This is the differentiator — no other tool combines finding and
+relaying in one keystroke flow — but it depends on Stories 1–2.
+
+**Independent Test**: Relay a Claude Code session to Codex; confirm Codex starts in the
+right folder and its first reply shows it knows what the original conversation was about.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Claude Code session is highlighted, **When** the user presses Tab and picks
+   Codex, **Then** Codex starts in that session's folder with an opening message that names
+   the original agent, session and title and gives the command to load that conversation, and
+   Codex's first reply shows it has read the conversation.
+2. **Given** no skill, MCP server or hook is installed for the target agent, **When** relayed,
+   **Then** scenario 1 still holds; if the companion skill is installed, the agent may load the
+   conversation through it instead, with the same result.
+3. **Given** the picker is open, **When** the user presses Esc, **Then** the list reappears
+   with the same filter text and the same session selected.
+4. **Given** the terminal is too small for the card picker, **When** Tab is pressed,
+   **Then** a compact text picker is shown instead.
+5. **Given** the user picks the same agent, **When** relayed, **Then** a new session of that
+   agent starts with the handoff (the original session stays untouched).
+
+---
+
+### User Story 4 - Install once, use in any terminal (Priority: P2)
+
+A user on macOS, Linux or Windows installs the tool with their usual package manager and binds
+it to a key in their terminal, multiplexer or shell by copying a provided snippet (WezTerm,
+tmux, Zellij, kitty, Windows Terminal, plain zsh/bash/fish/PowerShell key binding).
+
+**Why this priority**: Reach. A great flow that only works in one terminal stays a personal
+dotfile.
+
+**Independent Test**: On a clean machine of each OS, install via the documented channel, add
+one snippet, press the key, and reach Story 1's list without installing anything else.
+
+**Acceptance Scenarios**:
+
+1. **Given** a clean machine with at least one agent installed, **When** the user installs the
+   tool and runs it, **Then** it works with no further dependencies and no configuration file.
+2. **Given** a supported terminal or shell, **When** the user adds the documented snippet,
+   **Then** the key opens the list in a new tab, pane or popup and closing the list returns
+   the user where they were.
+3. **Given** an agent stores data in a non-default location via its own environment
+   variable, **When** the tool runs, **Then** it finds that data.
+
+---
+
+### User Story 5 - Agents can use the same history (Priority: P3)
+
+Inside any agent, the user can ask "pull up the conversation where we fixed the login bug from
+Codex". A companion skill (and optionally an MCP server) lets the agent list, search and read
+sessions from all agents through the same tool, so the agent and the list always agree.
+
+**Why this priority**: Useful on its own (finding a past conversation from inside an agent), but
+the core flow works without it.
+
+**Independent Test**: With the skill installed in Claude Code, ask for a Codex session by
+topic; confirm it is found and its transcript is read.
+
+**Acceptance Scenarios**:
+
+1. **Given** the companion skill is installed, **When** an agent asks for sessions matching a
+   phrase, **Then** it receives the same sessions the list would show for that filter.
+2. **Given** an agent requests a session's transcript, **When** returned, **Then** it is
+   readable text with speaker labels, with tool noise reduced.
+
+---
+
+### Edge Cases
+
+- An agent's transcript format changes after an update: unknown records are skipped and
+  counted; sessions still list; a one-line notice suggests updating the tool.
+- A transcript file is being written while read: the partial last line is ignored, no crash.
+- The same session id appears in two places on this machine (e.g. Claude Code resumed it from
+  another folder): one entry is shown, using the most complete copy.
+- The session's recorded folder no longer exists and the agent can only resume sessions recorded
+  under the current folder (Claude Code): the tool places a copy where the agent looks, never
+  overwriting a copy that is further along, and says so (Constitution II).
+- Sub-agent / background-task transcripts are hidden from the list.
+- Thousands of sessions: the list still opens within budget; older entries load on scroll or
+  search.
+- Non-ASCII titles (Korean, CJK, emoji) align correctly and truncate on character boundaries.
+- The target agent for relay is not installed: its card is shown disabled with the reason.
+- The target agent is not allowed to run the load command (permission prompt declined, sandbox
+  misconfigured): the agent says so in its first reply; the tool does not pretend the context
+  was transferred.
+- The key is pressed and keystrokes leak into the new tab before the list draws: an Esc that
+  arrives within the first fraction of a second does not close the list.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: System MUST discover sessions of Claude Code, Codex CLI and Antigravity CLI from
+  their default locations and from each agent's documented location overrides.
+- **FR-002**: System MUST open with all discovered sessions from every folder in one list with
+  agent, title, project folder and relative last-active time, ordered by last activity.
+- **FR-017**: Users MUST be able to toggle with one key between all sessions and only sessions
+  whose folder is the current folder, and to narrow by folder by typing `dir:<text>` in the
+  filter. The toggle state MUST be visible on screen.
+- **FR-003**: Users MUST be able to filter the list by fuzzy text over title, folder, agent name
+  and the text of every user message in the session; assistant replies are not matched in v1.
+  When a session matches only through a user message, the list MUST show that message's
+  matching line so the user sees why it matched.
+- **FR-004**: System MUST show a preview of the selected session: title, start–end time, user
+  turn count, working folder, and the last exchanges (default 8) with speaker labels.
+- **FR-005**: Users MUST be able to resume the selected session in its original agent and
+  folder with one key.
+- **FR-006**: Users MUST be able to start a new session of any installed agent in the current
+  folder from the same list.
+- **FR-007**: Users MUST be able to relay the selected session to any installed agent,
+  including a new session of the same agent, through a card picker with keyboard navigation.
+- **FR-008**: A relay MUST start the target agent in the session's folder with a short opening
+  message that identifies the source session (agent, short id, title) and asks the agent to
+  load and continue it using a read-only command included in the message. The relay MUST NOT
+  require any skill, MCP server or hook in the target agent, and MUST NOT write to the target
+  agent's own storage.
+- **FR-016**: The transcript printed for relay MUST contain only user and assistant messages in
+  order, without compaction summaries, duplicated records or sub-agent transcripts.
+- **FR-009**: System MUST never modify or delete an agent's own files (Constitution II).
+- **FR-010**: System MUST offer a machine-readable interface to list, search, preview and
+  export sessions, used by the companion skill and integrations.
+- **FR-011**: System MUST make no network requests (Constitution V).
+- **FR-012**: System MUST provide integration snippets for WezTerm, tmux, Zellij, kitty,
+  Windows Terminal, and zsh/bash/fish/PowerShell key bindings.
+- **FR-013**: System MUST let users override per-agent colour, glyph, resume command and
+  start command in an optional config file, and add agents beyond the three built in only
+  through new adapters in the tool itself (not user scripts).
+- **FR-014**: The card picker MUST show a small animated figure per agent made from original
+  artwork (Constitution VII), and MUST respect a "reduce motion" setting.
+- **FR-015**: System MUST work when only a subset of the supported agents is installed.
+
+### Key Entities
+
+- **Agent**: a supported coding CLI; name, where its history lives, how to resume a session,
+  how to start a new one with an opening message, display colour and glyph.
+- **Session**: one conversation; agent, id, title, project folder, first/last activity, user
+  turn count, the text of the user's messages (for search), location of its transcript,
+  whether it is a sub-agent session.
+- **Turn**: one exchange item in a session; speaker (user/assistant/tool), time, text.
+- **Brief**: a bounded excerpt of a session used for the preview pane.
+- **Relay**: source session + target agent + opening message (identification + load command).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: With 1,000 sessions on disk, the list is visible and accepting input within
+  0.05 s of launch on a typical laptop (after the first run).
+- **SC-002**: Moving the selection to an already-previewed session updates the preview with no
+  perceptible delay (≤ 0.03 s); first preview of a 25 MB session ≤ 0.3 s.
+- **SC-003**: From key press to the target agent starting with context, a relay takes at most
+  3 keystrokes after the session is selected.
+- **SC-004**: A new user on any tier-1 OS goes from "not installed" to "first resume via
+  hotkey" in under 5 minutes following the README.
+- **SC-005**: The tool's idle memory while the list is open stays under 30 MB, versus
+  hundreds of MB per agent desktop app.
+- **SC-006**: When an agent ships a transcript-format change, the fixture suite flags it
+  before users report it in at least 80% of cases (tracked over releases).
+
+## Assumptions
+
+- Target users already run one or more terminal coding agents and have a terminal they like;
+  the tool does not replace the agents or the terminal.
+- v1 supports Claude Code, Codex CLI and Antigravity CLI. Gemini CLI and OpenCode are the
+  next adapters; their absence does not block v1.
+- Summarising is left to the receiving agent, which reads the full cleaned transcript
+  (typically 40–60k characters even for 20 MB raw files). Converting one agent's native
+  transcript into another agent's native format, and injecting the transcript through
+  agent-specific startup options, are out of scope for v1.
+- v1 handles only sessions stored on this machine and assumes no particular sync method.
+  Syncing between machines, and adapting to how third-party sync tools lay out or rewrite
+  files, are out of scope.
+- A global OS-level hotkey is out of scope; the key lives in the user's terminal, multiplexer
+  or shell via snippets.
+- Searching assistant replies (full-text over whole transcripts) is a follow-up feature; v1
+  matches title, folder, agent and the user's own messages.

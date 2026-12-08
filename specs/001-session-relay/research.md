@@ -85,23 +85,30 @@ formats is officially documented, hence fixtures (Constitution III).
   location for conversations, so **phase 1 starts with a store-layout spike**: confirm which
   directory holds transcripts and titles on each OS and record a fixture per layout. Fallback
   if the layout differs by version: the adapter supports both layouts, chosen by what exists.
-- **Rationale for the table**: these locations and commands are what the owner's prototype
-  has used daily on three OSes; none is officially documented, which is why fixtures and the
-  drift job exist (Constitution III, R12).
+- **Rationale for the table**: these locations and commands come from the owner's prototype;
+  none is officially documented, which is why fixtures and the drift job exist
+  (Constitution III, R12).
 - **Claude Code resume quirk**: `claude --resume` only searches the project folder derived from
   the *current* directory (slug = every non-alphanumeric char → `-`). Resume normally runs in
   the recorded folder, so the slug matches. Only when that folder no longer exists (the session
-  then opens from home) does resume fail with "Failed to resume session". Decision: in that
-  case only, place a byte-identical copy at the home slug; never overwrite a copy there that is
-  longer than the source or has diverged from it (is not a byte prefix of the source); if such
-  a copy exists, resume is refused with an explanation (prototype `prepare_claude`,
-  Constitution II). The user is told whenever a copy is placed. After that, Claude appends to
-  the copy, so the copy becomes the longest file for that id; de-duplication (largest file)
-  then lists the copy as the session, and later resumes from home use it directly without a
-  new copy. The guard only ever compares a candidate copy with the current source, so it
-  never refuses a copy that is itself the source.
-- **Duplicates**: the same id can appear twice on one machine (e.g. a Claude session resumed
-  from another folder); list it once, using the largest file.
+  then opens from home) does resume fail with "Failed to resume session". Decision (spec
+  Clarifications, second session): in that case only, look at the home slug —
+  - no file: place a byte-identical copy of the session file there and tell the user;
+  - the file there *is* the session file (see Duplicates): resume it directly;
+  - the file there is a byte prefix of the session file (an older copy): replace it with the
+    session file, which only adds lines, and tell the user;
+  - the file there has diverged (neither file is a byte prefix of the other): write nothing
+    and refuse the resume with the reason (exit code in the CLI contract).
+  Claude appends to the file it resumes, so after a relocated resume the home copy is the
+  longest file and, by the rule below, becomes the session (prototype `prepare_claude`,
+  Constitution II).
+- **Duplicates**: the same id can appear more than once on one machine (e.g. a Claude session
+  resumed from another folder, or the relocated copy above). If every file is a byte prefix of
+  the longest one, the longest is the session and the others are earlier snapshots. If two
+  files have diverged, the session is still listed once (most recently active file, used for
+  preview and relay, which are read-only) with a "diverged copies" marker, and resume is
+  refused with the reason. Checking prefixes reads only the shorter file's length from each
+  and runs only when an id has more than one file.
 - **Sessions from other machines**: out of v1 (spec Clarifications Q4). Neither Claude Code nor
   Codex syncs history natively, and third-party sync tools differ in layout and path rewriting
   (claude-code-sync, claude-session-sync, codex-claude-transfer, codexSync, …), so the tool

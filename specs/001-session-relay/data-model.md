@@ -44,7 +44,8 @@ new variants with an adapter.
 | first_at / last_at | timestamp | last_at = time of last user or assistant message (not file mtime) |
 | user_turns | u32 | count of real user prompts (commands/system injections excluded) |
 | user_texts | Vec<string> | cleaned user messages, each cut to its first 2,000 chars; search only (FR-003, research R13) |
-| transcript | path | the file chosen after de-duplication (largest); after a relocated resume this is the relocated copy (research R5) |
+| transcript | path | the file chosen after de-duplication: the longest when the others are byte prefixes of it, else the most recently active; after a relocated resume this is the relocated copy (research R5) |
+| diverged | bool | true when this id has files that are not prefixes of one another; resume is refused (research R5) |
 | is_subagent | bool | hidden from list when true |
 | parse_warnings | u32 | unknown/invalid records skipped |
 

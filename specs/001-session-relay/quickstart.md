@@ -95,9 +95,12 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 19. **Single agent** — with only Codex installed (others removed from PATH and their stores
     absent): the list opens with Codex sessions and no errors; the picker shows other agents
     as disabled with the reason. (FR-015)
-20. **Relocation guard** — for a Claude session whose folder was deleted, place a longer copy,
-    then a diverged copy (same length, different bytes) at the home slug: resume is refused
-    with an explanation each time and neither copy is changed. (FR-009, Constitution II)
+20. **Relocation guard** — for a Claude session whose folder was deleted: (a) place a shorter
+    prefix of the session file at the home slug: resume replaces it with the full file, says so,
+    and opens; (b) place a diverged copy (same length or longer, different bytes before the end
+    of the shorter file): the list shows the session once with the "diverged copies" marker,
+    resume is refused with the reason and the documented exit code, and neither file is
+    changed. (FR-009, Constitution II)
 21. **Memory** — with the 1,000-session corpus, open the list and leave it idle 10 s, then quit:
     `doctor --json` shows `last_launch.rss_idle_mb` < 30. (SC-005)
 22. **Config overrides** — set a different glyph, colour and `start` command for Codex in

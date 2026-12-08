@@ -60,13 +60,21 @@ resume, or relay it to a different agent**.
   `NO_COLOR` is honoured, text contrast is at least 4.5:1 on both light and dark terminal
   backgrounds, and a screen-reader mode prints a numbered list and plain prompts line by line
   with no redraws or animation, enabled by config or a command-line option.
-- Q: With thousands of sessions, does the list hold all of them? → A: Yes. The TUI list always
-  holds every session; only CLI output can be capped with `--limit`.
-- Q: When several words are typed, must they all be in one message? → A: No. Each word may be
-  found anywhere in the session: title, folder, agent name or any of the user's messages.
-- Q: After a Claude session is resumed from a copy placed under home, which file is the
-  session? → A: The copy. Claude continues in it, so it becomes the most complete copy and is
-  used directly from then on.
+
+### Session 2026-12-09 (second)
+
+- Q: With thousands of sessions, does the list hold all of them from the start? → A: Yes, the
+  list always holds every session. A cap on the number of results applies only to output
+  requested by other programs.
+- Q: When several words are typed, where must they be found? → A: Each word may be found
+  anywhere in the session — title, folder, agent name or any of the user's messages — and
+  different words may be in different messages. Sessions matched by title, folder or agent
+  name alone rank above sessions that needed messages, and the message line holding the most
+  words is shown.
+- Q: After a Claude session is resumed from a copy placed under home and continued there,
+  which file is the session? → A: The copy, when it begins with the original's full content
+  and only adds to it; later resumes use it directly. When the two files differ before the end
+  of the shorter one, neither is assumed to be the session: resume is refused with the reason.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -225,10 +233,10 @@ topic; confirm it is found and its transcript is read.
 - The same session id appears in two places on this machine (e.g. Claude Code resumed it from
   another folder): one entry is shown, using the most complete copy.
 - The session's recorded folder no longer exists and the agent can only resume sessions recorded
-  under the current folder (Claude Code): the tool places a copy where the agent looks, never
-  overwriting a copy there that is longer or has diverged from the source, and says so
-  (Constitution II). From then on that copy is where the agent continues the session, so it
-  becomes the session's most complete copy and later resumes use it directly.
+  under the current folder (Claude Code): the tool places a copy where the agent looks and
+  says so (Constitution II). From then on the agent continues in that copy, so it becomes the
+  session and later resumes use it directly. If a different copy that has diverged from the
+  session is already there, nothing is written and resume is refused with the reason.
 - Sub-agent / background-task transcripts are hidden from the list.
 - Thousands of sessions: the list holds every session and still opens and filters within
   budget (SC-001).

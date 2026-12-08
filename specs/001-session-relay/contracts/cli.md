@@ -25,7 +25,7 @@ across agents.
 | `agent-relay show <ref> --brief [--last N]` | Preview brief (same as the TUI pane) | 0; 3 ref not found; 4 ambiguous |
 | `agent-relay show <ref> --transcript [--page N]` | Cleaned transcript page (FR-016), ≤ 20,000 chars, footer `page i/n` + next command; used by relay | 0; 3/4; 7 page out of range |
 | `agent-relay show <ref> --json` | Whole cleaned transcript as JSON (unpaged) | 0; 3/4 |
-| `agent-relay resume <ref> [--print]` | Resume in original agent/folder; `--print` shows the command only | see below |
+| `agent-relay resume <ref> [--print]` | Resume in original agent/folder; `--print` shows the command only | see below; 8 refused: diverged copies of the session (research R5) |
 | `agent-relay relay <ref> --to <agent> [--print]` | Start target agent with the opening message; `--print` shows the command only | see below; 5 target not installed |
 | `agent-relay new <agent> [--cwd PATH] [--print]` | Start a new session (FR-006) | see below; 5 not installed |
 | `agent-relay integrate <wezterm\|tmux\|zellij\|kitty\|wt\|zsh\|bash\|fish\|pwsh>` | Print snippet | 0 |
@@ -33,7 +33,7 @@ across agents.
 | `agent-relay doctor [--json]` | Agents found, roots, counts, skipped records, cache and state paths, timings of last launch | 0; 1 problems found |
 
 **Exit codes of commands that start an agent** (`agent-relay`, `resume`, `relay`, `new`): the
-tool's own codes (2 no agents found, 3, 4, 5) are returned only when it fails before an agent
+tool's own codes (2 no agents found, 3, 4, 5, 8) are returned only when it fails before an agent
 starts. Once an agent has started, the process exit code is that of the agent, or of the shell
 left behind when `after_exit = shell`; callers must not interpret it as a tool error.
 

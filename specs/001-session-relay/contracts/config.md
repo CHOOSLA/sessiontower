@@ -30,9 +30,12 @@ start = "codex {prompt}"
 [agents.agy]
 art = "~/my-art/agy.frames"   # user-supplied frames file or .svg outline
 
+[keys]
+folder_toggle = "ctrl-d"     # all sessions ↔ current folder only
+
 [relay]
-brief_chars = 3000
-pull_with_skill = true
+page_chars = 20000           # transcript page size for `show --transcript`
+extra_secret_patterns = []   # extra regexes to mask, added to the built-in set (masking cannot be turned off)
 ```
 
 Unknown keys produce a `doctor` warning, never a startup failure.

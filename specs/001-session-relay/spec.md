@@ -1,6 +1,6 @@
 # Feature Specification: Session Relay — find, resume and hand off coding-agent sessions
 
-**Feature Branch**: `001-session-relay`
+**Feature Branch**: `main` (no feature branch; Spec Kit git extension not installed)
 
 **Created**: 2026-12-09
 
@@ -52,6 +52,12 @@ resume, or relay it to a different agent**.
   common pattern of cross-agent browsers such as fast-resume and agent-sessions; the agents' own
   pickers already cover "this folder only"). One key narrows the list to sessions of the current
   folder and back, and typing `dir:<text>` in the filter narrows by folder.
+- Q: When relaying, how is the fact handled that the conversation goes to another vendor's AI?
+  → A: The card picker shows a one-line notice that the conversation's content will be read
+  by the chosen agent, and the transcript printed for relay masks common secret formats (API
+  keys, access tokens, private keys, password/secret/token assignments) as `[secret masked]`.
+  The agent's own files are not changed; only the printed output is masked. No extra
+  confirmation step.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -138,6 +144,9 @@ right folder and its first reply shows it knows what the original conversation w
    with the same filter text and the same session selected.
 4. **Given** the terminal is too small for the card picker, **When** Tab is pressed,
    **Then** a compact text picker is shown instead.
+5. **Given** a session in which the user pasted an API key, **When** it is relayed, **Then**
+   the picker said the conversation will be read by the target agent, and the transcript the
+   target agent loads shows `[secret masked]` where the key was.
 5. **Given** the user picks the same agent, **When** relayed, **Then** a new session of that
    agent starts with the handoff (the original session stays untouched).
 
@@ -206,6 +215,9 @@ topic; confirm it is found and its transcript is read.
 - The target agent is not allowed to run the load command (permission prompt declined, sandbox
   misconfigured): the agent says so in its first reply; the tool does not pretend the context
   was transferred.
+- A secret in an unrecognised format is not masked; masking reduces accidental exposure but is
+  not a guarantee, and the documentation says so. A harmless string that looks like a secret
+  may be masked; the receiving agent sees `[secret masked]` in its place.
 - The key is pressed and keystrokes leak into the new tab before the list draws: an Esc that
   arrives within the first fraction of a second does not close the list.
 
@@ -239,6 +251,11 @@ topic; confirm it is found and its transcript is read.
   agent's own storage.
 - **FR-016**: The transcript printed for relay MUST contain only user and assistant messages in
   order, without compaction summaries, duplicated records or sub-agent transcripts.
+- **FR-018**: The transcript printed for relay MUST replace common secret formats (API keys,
+  access tokens, private key blocks, and values assigned to names containing password, secret,
+  token or key) with `[secret masked]`, and the card picker MUST state in one line that the
+  selected conversation will be read by the target agent. Neither may add a keystroke to the
+  relay (SC-003).
 - **FR-009**: System MUST never modify or delete an agent's own files (Constitution II).
 - **FR-010**: System MUST offer a machine-readable interface to list, search, preview and
   export sessions, used by the companion skill and integrations.
@@ -262,6 +279,8 @@ topic; confirm it is found and its transcript is read.
 - **Turn**: one exchange item in a session; speaker (user/assistant/tool), time, text.
 - **Brief**: a bounded excerpt of a session used for the preview pane.
 - **Relay**: source session + target agent + opening message (identification + load command).
+- **Transcript**: the cleaned, secret-masked user/assistant messages of a session, printed in
+  pages for the receiving agent.
 
 ## Success Criteria *(mandatory)*
 
@@ -279,6 +298,9 @@ topic; confirm it is found and its transcript is read.
   hundreds of MB per agent desktop app.
 - **SC-006**: When an agent ships a transcript-format change, the fixture suite flags it
   before users report it in at least 80% of cases (tracked over releases).
+- **SC-007**: Every secret in the published sample set (one or more examples per supported
+  secret format) is masked in the relay transcript, and no line of a sample conversation
+  without secrets is altered.
 
 ## Assumptions
 

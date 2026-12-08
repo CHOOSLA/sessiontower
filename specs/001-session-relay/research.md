@@ -42,6 +42,8 @@ survey of comparable open-source projects (see end).
   (Windows `FindFirstFile` data via `std::fs::read_dir` + `DirEntry::metadata` is cheap on
   Windows; on Unix use `metadata` only for candidates matching the adapter's file pattern).
   Parse only files whose (size, mtime) changed, and for append-only JSONL parse only the new tail.
+- **Search text in the index**: each entry also stores the session's user messages (see R13),
+  extracted during the same parse, so filtering never opens transcripts.
 - **Alternatives considered**: full-text search index (tantivy, as fast-resume does) — deferred
   to a follow-up feature; filesystem watchers — unnecessary for a launcher that lives seconds.
 
@@ -66,30 +68,66 @@ formats is officially documented, hence fixtures (Constitution III).
 | Antigravity CLI | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` (`AGY_HOME`) | per-conversation dir | `annotations/<id>.pbtxt` `title:` (octal-escaped UTF-8) | `agy --conversation <id>` | `agy -i <prompt>` |
 
 - **Claude Code resume quirk**: `claude --resume` only searches the project folder derived from
-  the *current* directory (slug = every non-alphanumeric char → `-`). A session recorded under
-  another path (or another machine's path) fails with "Failed to resume session". Decision:
-  before resuming, place a byte-identical copy at the expected slug; never overwrite a copy that
-  is longer or not a prefix of the source (prototype `prepare_claude`, Constitution II).
-- **Duplicates**: the same id can exist twice (synced folders); keep the largest file.
+  the *current* directory (slug = every non-alphanumeric char → `-`). Resume normally runs in
+  the recorded folder, so the slug matches. Only when that folder no longer exists (the session
+  then opens from home) does resume fail with "Failed to resume session". Decision: in that
+  case only, place a byte-identical copy at the home slug; never overwrite a copy that is longer
+  or not a prefix of the source (prototype `prepare_claude`, Constitution II), and say so.
+- **Duplicates**: the same id can appear twice on one machine (e.g. a Claude session resumed
+  from another folder); list it once, using the largest file.
+- **Sessions from other machines**: out of v1 (spec Clarifications Q4). Neither Claude Code nor
+  Codex syncs history natively, and third-party sync tools differ in layout and path rewriting
+  (claude-code-sync, claude-session-sync, codex-claude-transfer, codexSync, …), so the tool
+  assumes none. The prototype's cross-OS path mapping is not ported.
 - **Sub-agents**: Claude `agent-*`, Antigravity sub-agent conversations (first SYSTEM_MESSAGE
   matches a sender pattern) are hidden.
 - **Next adapters**: Gemini CLI, OpenCode (both appear in comparable tools); out of v1.
 
 ## R6. Relay (handoff) mechanism
 
-- **Decision**: Start the target agent's CLI with an opening message composed of: a header
-  naming source agent, short id and title; an inline brief bounded to 3,000 characters; and, if
-  the companion skill is installed for that target, an instruction to load the full transcript
-  via `agent-relay show <ref> --full`.
-- **Rationale**: Works with zero setup (brief inline) and scales to full context when the skill
-  exists — the prototype used the skill-pull form successfully across all three agents. The
-  3,000-char bound keeps the argument well under the Windows 32,767-char command-line limit
-  after quoting.
-- **Alternatives considered**: writing the native transcript format of the target agent
-  (session-porter, claude-codex-bridge do this) — rejected: two undocumented formats to
-  write, breaks silently on updates, and risks agent data (Constitution II). Passing a file path
-  for the agent to read — rejected as the default because agents may prompt for permission to
-  read outside the workspace; kept as an option.
+- **Decision** (spec Clarifications Q1): Start the target agent's CLI with a short opening
+  message (contract: [cli.md](contracts/cli.md#relay-opening-message-text-contract)) that
+  names the source agent, short id, title and folder, and asks the agent to run
+  `<abs-path-to-agent-relay> show <agent>:<id> --transcript`, read every page, state briefly
+  what it understood, and continue. The receiving agent does the summarising.
+- **Load command details**:
+  - The binary is referenced by its absolute path with forward slashes (`C:/…/agent-relay.exe`
+    on Windows), so it runs from the agent's shell (bash, PowerShell, cmd) even when the
+    agent's PATH differs from the user's.
+  - `--transcript` prints the cleaned transcript (FR-016): user and assistant messages in order;
+    Claude compaction summaries (`isCompactSummary`), Codex compacted-history items, duplicate
+    records and sub-agent transcripts removed; tool calls reduced to one line each; secrets in
+    known formats masked (FR-018, R15).
+  - Output is paged at ≤ 20,000 characters. Each page ends with `page i/n` and the exact
+    command for the next page. Reason: agents cap command output (Claude Code's default is
+    about 30,000 characters); in the 2026-12-09 test Claude worked around a 44,727-character
+    transcript by redirecting it to a file and reading that, which other agents may not do.
+  - The opening message stays under ~1,000 characters, well inside the Windows command-line
+    limit (32,767) and cmd.exe's (8,191).
+- **Rationale**: This is the owner's working mechanism (target started with "continue this,
+  load it with the skill"), with the skill replaced by a command so nothing is installed.
+  Test on 2026-12-09 (one run each): Claude Code and Codex given the load command recovered
+  decisions, file paths and next steps; given only an excerpt they could not name a path.
+  None of the surveyed relay tools put the whole transcript into the first prompt either; they
+  start from a short entry and let the agent read more on demand (cli-handoff `handoff
+  history`, session-handoff `handoff_read`).
+- **Alternatives considered**:
+  - Inline brief or rule-extracted note in the first message (handover style) — loses file
+    paths and decisions; rule extraction is weak on informal, non-English conversations.
+  - Source agent writes a checkpoint (cli-handoff, session-handoff) — requires the source
+    session to be running and skills/MCP/hooks installed in both agents; our source session is
+    usually closed.
+  - Writing the target agent's native transcript format (session-porter) or the official
+    Claude→Codex importer (claude-codex-bridge) — undocumented formats, breaks on updates,
+    writes into agent stores (Constitution II), one direction only for the importer.
+  - Injecting the transcript through startup options (Claude `--append-system-prompt-file`,
+    Codex `-c developer_instructions`) — tested: works on Claude; Codex hits the Windows
+    command-line limit beyond ~28k characters; Antigravity has no such option. Possible later
+    enhancement, not v1.
+- **Failure mode**: if the agent cannot run the command (permission declined, misconfigured
+  sandbox), the opening message asks it to say so instead of guessing (spec Edge Cases).
+- **Unverified**: the Antigravity CLI path was not tested (quota); interactive (non `-p`) runs
+  may show one permission prompt before the command runs.
 
 ## R7. Launching the agent from the launcher
 
@@ -114,11 +152,12 @@ formats is officially documented, hence fixtures (Constitution III).
 
 ## R9. Companion skill and optional MCP
 
-- **Decision**: One `SKILL.md` (Agent Skills format) that calls the CLI's `--json` commands.
-  `agent-relay skill install` copies it into each detected agent's user skill folder —
-  observed: `~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/config/skills/` — creating a
-  new folder only, never editing existing ones. MCP server (`agent-relay mcp`, stdio) is a P3
-  follow-up exposing the same commands.
+- **Decision**: Optional. One `SKILL.md` (Agent Skills format) that calls the CLI's `--json`
+  commands so an agent can find past sessions on request ("the Codex session about login").
+  Relay does not depend on it. `agent-relay skill install` copies it into each detected agent's
+  user skill folder — observed: `~/.claude/skills/`, `~/.codex/skills/`,
+  `~/.gemini/config/skills/` — creating a new folder only, never editing existing ones. MCP
+  server (`agent-relay mcp`, stdio) is a P3 follow-up exposing the same commands.
 - **Rationale**: Constitution VI — agents and the TUI must see the same parser output. The
   owner's current setup keeps a separate Python parser for the skill; this design removes it.
 
@@ -146,13 +185,64 @@ formats is officially documented, hence fixtures (Constitution III).
   job installs the latest agent CLIs and runs a smoke conversation where possible, to catch
   format changes early (SC-006).
 
+## R13. Search over the user's own messages
+
+- **Decision** (spec Clarifications Q2): the filter matches title, folder and agent name
+  fuzzily (nucleo), and the session's user messages by case-insensitive substring: every
+  whitespace-separated word of the query must occur in the session's searchable text. When a
+  session matches only through a message, the row shows that message's matching line,
+  truncated around the hit.
+- **Bounds**: per session, store the cleaned text of each user message up to 2,000 characters
+  (pasted logs are cut) — typically a few KB per session, kept in the index (R3).
+- **Rationale**: fuzzy matching over long free text matches almost anything; substring over
+  messages plus fuzzy over short fields keeps results meaningful. No separate full-text index,
+  so the first-frame budget holds (Constitution IV).
+- **Alternatives considered**: titles only (prototype; misses sessions with poor titles);
+  assistant replies too (fast-resume with tantivy; heavier, deferred).
+
+## R14. List order and folder scope
+
+- **Decision** (spec Clarifications Q5): open with all folders, newest first. One key (default
+  `Ctrl+D`) toggles "current folder only"; the header shows the state. `dir:<text>` in the
+  query narrows by folder substring and combines with other words. The selection is kept by
+  `(agent, id)` across toggles.
+- **Folder comparison**: normalised absolute paths; case-insensitive on Windows and macOS;
+  trailing separators ignored. "Current folder" matches the folder itself, not subfolders.
+- **Rationale**: the agents' own pickers already cover "this folder" (`codex resume` filters by
+  cwd unless `--all`; `claude --resume` is folder-scoped); cross-agent browsers default to
+  all sessions with a folder filter (fast-resume `dir:` / `-d`, agent-sessions `f`).
+
+## R15. Secret masking and cross-vendor notice
+
+- **Decision** (spec Clarifications, Q6): `transcript.rs` passes every rendered line through a
+  masker before paging; matches become `[secret masked]`. The card picker footer reads
+  "<target> will read this conversation (secrets in known formats are masked)".
+- **Patterns (v1)**: well-known prefixed keys and tokens (e.g. `sk-…`, `sk-ant-…`, `ghp_…`,
+  `github_pat_…`, `xox[baprs]-…`, `AKIA…`, `AIza…`), JWTs (three base64url parts), PEM private
+  key blocks, `Authorization: Bearer …` values, and the value side of assignments whose name
+  contains `password`, `passwd`, `secret`, `token` or `api_key`/`apikey` (`=`, `:` and JSON
+  forms). Users may add regexes in config (`relay.extra_secret_patterns`).
+- **Rationale**: the receiving agent rarely needs the secret value to continue a task; masking
+  known formats prevents the common accident (a pasted key travelling to another vendor)
+  without adding a keystroke. Agent files stay untouched (Constitution II).
+- **Alternatives considered**: README note only (users would not notice); per-relay
+  confirmation (adds a keystroke, conflicts with SC-003); entropy-based detection (noisy on
+  hashes, ids and code — rejected for v1).
+- **Testing**: a published sample set with at least one example per pattern, plus a
+  secret-free sample conversation that must come out unchanged (SC-007).
+- **Limits**: unknown formats pass through; documented as best effort.
+
 ## Comparable projects surveyed
 
-- Browse/resume across agents: angristan/fast-resume (Python/Textual, tantivy index),
-  materkey/ccfullsearch, jinguo998/agent-sessions, tradchenko/claude-sessions,
-  fortytwode/claude-browse (fzf).
-- Move sessions between agents: jjlien06/cli-handoff, liwala/session-porter,
-  AndrewAvery7/claude-codex-bridge, beverlynngroup/session-handoff, openonion/handoff.
+- Browse/resume across agents: angristan/fast-resume (Rust/ratatui, tantivy index, 14 agents
+  incl. Antigravity; resumes only in the original agent), jinguo998/agent-sessions (Go;
+  incl. Antigravity), materkey/ccfullsearch, fortytwode/claude-browse (fzf).
+- Move sessions between agents: jjlien06/cli-handoff (source writes checkpoint via MCP),
+  beverlynngroup/session-handoff (plugin + hooks), shouvikkkk/handover (rule-extracted note +
+  hook/wrapper), liwala/session-porter (native format conversion),
+  AndrewAvery7/claude-codex-bridge (official importer), openonion/handoff.
+- Sync between machines (out of scope): perfectra1n/claude-code-sync, claude-session-sync,
+  tawanorg/claude-sync, ahmojo/codex-claude-transfer, codexSync — each covers one or two agents.
 - Run many agents: asheshgoplani/agent-deck (Go, tmux).
-- Gap this project fills: one keystroke flow from finding to relaying; Antigravity support;
-  terminal-agnostic single binary.
+- Gap this project fills: one keystroke flow from finding a closed session to continuing it in
+  a different agent, with nothing installed in the agents; terminal-agnostic single binary.

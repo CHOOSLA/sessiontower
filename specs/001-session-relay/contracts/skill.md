@@ -1,12 +1,16 @@
 # Companion Skill Contract
 
+Optional. Relay works without it (research R6); the skill lets an agent find a past session
+when the user asks for one by topic.
+
 Folder `skills/agent-relay/` in the repo, installed by `agent-relay skill install` as
 `<agent skill dir>/agent-relay/SKILL.md`.
 
 - Front-matter `name: agent-relay`, a description that triggers on requests to find, load or
   continue a past conversation from any coding agent.
-- Body instructs the agent to call only these commands and parse `--json`:
-  `agent-relay list`, `agent-relay search <phrase>`, `agent-relay show <ref> --full --format md`.
+- Body instructs the agent to call only these commands:
+  `agent-relay list --json`, `agent-relay search <query> --json`, and
+  `agent-relay show <ref> --transcript [--page N]` (read every page).
 - Contains no parsing logic and no paths to agent stores (Constitution VI).
 - Versioned with the JSON schema MAJOR; `doctor` warns when an installed skill is older than
   the binary's schema.

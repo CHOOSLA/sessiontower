@@ -35,6 +35,9 @@
   are the user-facing integration targets, not implementation choices.
 - SC-006 refers to a "fixture suite"; it is kept because format-drift detection is a
   user-visible reliability promise from the constitution (Principle III).
-- Three scope decisions were taken as defaults instead of clarification markers and are
-  recorded in Assumptions: relay = inline brief + optional skill pull; no cross-machine sync;
-  no OS-global hotkey. Revisit with `/speckit-clarify` if the owner disagrees.
+- Re-validated after `/speckit-clarify` (Session 2026-12-09, 5 questions, then 1 more on
+  cross-vendor exposure): 16/16 → 16/16, no state changes. Relay mechanism, search scope,
+  supported agents, cross-machine sync, list order and secret masking are recorded in the
+  spec's Clarifications; no OS-global hotkey remains an Assumption.
+- FR-017's `dir:<text>` filter syntax is a user-facing interaction, not an implementation
+  detail.

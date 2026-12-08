@@ -11,14 +11,16 @@ across agents.
 |---------|---------|------------|
 | `agent-relay` | Open the TUI (list → preview → resume / relay) | 0 launched or closed normally; 2 no agents found |
 | `agent-relay list [--agent A]... [--limit N] [--cwd PATH] [--json]` | Sessions newest first | 0 |
-| `agent-relay search <phrase> [--agent A]... [--limit N] [--json]` | Title/folder match; `--content` also scans transcript text | 0; 1 no match |
-| `agent-relay show <ref> [--brief \| --full] [--last N] [--format md\|json]` | Brief or full transcript | 0; 3 ref not found; 4 ambiguous |
+| `agent-relay search <query> [--agent A]... [--limit N] [--json]` | Same matching as the TUI filter: fuzzy title/folder/agent, substring over user messages, `dir:<text>` (research R13) | 0; 1 no match |
+| `agent-relay show <ref> --brief [--last N]` | Preview brief (same as the TUI pane) | 0; 3 ref not found; 4 ambiguous |
+| `agent-relay show <ref> --transcript [--page N]` | Cleaned transcript page (FR-016), ≤ 20,000 chars, footer `page i/n` + next command; used by relay | 0; 3/4; 7 page out of range |
+| `agent-relay show <ref> --format json` | Whole cleaned transcript as JSON (unpaged) | 0; 3/4 |
 | `agent-relay resume <ref> [--print]` | Resume in original agent/folder; `--print` shows the command only | agent's exit code; 3/4 |
-| `agent-relay relay <ref> --to <agent> [--print] [--no-skill]` | Start target agent with handoff | agent's exit code; 3/4; 5 target not installed |
+| `agent-relay relay <ref> --to <agent> [--print]` | Start target agent with the opening message; `--print` shows the command only | agent's exit code; 3/4; 5 target not installed |
 | `agent-relay new <agent> [--cwd PATH]` | Start a new session | agent's exit code |
 | `agent-relay pick-target --src <agent> [--title T]` | Card picker only; prints chosen agent | 0 chosen; 1 cancelled; 2 terminal too small |
 | `agent-relay integrate <wezterm\|tmux\|zellij\|kitty\|wt\|zsh\|bash\|fish\|pwsh>` | Print snippet | 0 |
-| `agent-relay skill install [--agent A]... [--dry-run]` | Copy companion skill into agents' skill folders (new folder only) | 0; 6 folder exists and differs (use `--force`) |
+| `agent-relay skill install [--agent A]... [--dry-run]` | Optional: copy companion skill into agents' skill folders (new folder only); relay does not need it | 0; 6 folder exists and differs (use `--force`) |
 | `agent-relay doctor [--json]` | Agents found, roots, counts, skipped records, cache state, timing of last launch | 0; 1 problems found |
 | `agent-relay mcp` | (P3) stdio MCP server exposing list/search/show | — |
 
@@ -30,9 +32,13 @@ across agents.
 {"version": 1, "sessions": [
   {"agent": "codex", "id": "019b2c4e-…", "title": "Fix login redirect",
    "cwd": "/home/u/app", "first_at": "2026-12-07T07:21:00Z", "last_at": "2026-12-07T09:46:00Z",
-   "user_turns": 18, "transcript": "/home/u/.codex/sessions/…jsonl", "warnings": 0}
+   "user_turns": 18, "transcript": "/home/u/.codex/sessions/…jsonl", "warnings": 0,
+   "via_message": null}
 ]}
 ```
+
+`via_message` (search only): the matching user-message line when the session matched only
+through a message; otherwise `null`. `list` omits it.
 
 `show --format json`:
 
@@ -46,10 +52,24 @@ across agents.
 ## Relay opening message (text contract)
 
 ```
-[agent-relay] Continuing <source-agent> session <short-id> "<title>" (folder: <cwd>).
-<If skill installed:> Load the full conversation first: run `agent-relay show <agent>:<id> --full`.
-Brief of the conversation so far:
-<brief, ≤ 3,000 chars>
+[agent-relay] Continue my <source-agent> conversation "<title>" (<short-id>, folder: <cwd>).
+Load it first by running: <abs-path>/agent-relay show <agent>:<id> --transcript
+It prints the conversation in pages; read every page (each page ends with the command for the next).
+Then tell me in a few lines what was decided and what is next, and continue from there.
+If you cannot run the command, say so instead of guessing.
 ```
 
-Language of the fixed lines follows `ui.language` in config (default: English).
+Rules:
+
+- Contains no transcript content; total length ≤ ~1,000 characters (research R6).
+- `<abs-path>` is this binary's absolute path with forward slashes, so the command works in
+  the agent's bash, PowerShell or cmd shell.
+- Language of the fixed lines follows `ui.language` in config (default: English).
+- The card picker shows one footer line before a choice is made:
+  `<target> will read this conversation (secrets in known formats are masked)` (FR-018).
+- Transcript output (`--transcript` pages and `--format json`) is secret-masked: matches are
+  replaced by `[secret masked]` (research R15).
+- Transcript page format (`show --transcript`): a header with agent, title, folder, time span,
+  turn count and number of masked secrets on page 1; turns as `### <role> · <time>` followed by text; footer
+  `— page i/n — next: <abs-path>/agent-relay show <agent>:<id> --transcript --page <i+1>`
+  (last page: `— page n/n — end —`).

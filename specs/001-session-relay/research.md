@@ -49,12 +49,21 @@ survey of comparable open-source projects (see end).
 
 ## R4. Preview
 
-- **Decision**: In-process preview rendered on a worker thread, debounced ~30 ms after the
-  selection settles, with a brief cache keyed by (path, size, mtime).
+- **Decision**: In-process preview with a brief cache keyed by (path, size, mtime). On a cache
+  hit the brief is drawn in the same frame as the selection change (no debounce). On a miss the
+  pane shows the session header at once and a worker thread builds the brief; misses are
+  debounced ~30 ms so holding an arrow key does not start a parse per row. Only cache hits are
+  measured against the 30 ms budget (Constitution IV, SC-002); first views have their own
+  300 ms budget.
 - **Rationale**: Prototype: first preview of a 23 MB transcript took ~130 ms to parse; a cached
   brief brought repeat previews to the process-spawn floor (~90 ms). In-process removes the
   spawn, so repeats drop to ≪ 30 ms (SC-002). For first views, read the file **backwards** for
   the last N turns rather than parsing from the start.
+- **Measurement**: the TUI records the slowest cached-preview draw and the slowest animation
+  frame of the run into the state directory at exit (`doctor` shows them; CI checks them on
+  the generated corpus).
+- **Alternatives considered**: debouncing every selection change (breaks the 30 ms budget for
+  cached previews); external preview process per move (prototype, 90–250 ms).
 
 ## R5. Agent adapters (what we know about each store)
 
@@ -65,14 +74,16 @@ formats is officially documented, hence fixtures (Constitution III).
 |-------|---------------------|--------------|--------------|--------|--------------------|
 | Claude Code | `~/.claude/projects/<slug>/` (`CLAUDE_CONFIG_DIR`) | `<uuid>.jsonl`; `agent-*.jsonl` and `<id>/subagents/` are sub-agents | summary / first user prompt | `claude --resume <id>` | `claude -n <name> <prompt>` |
 | Codex CLI | `~/.codex/sessions/**/rollout-*.jsonl`, `archived_sessions/` (`CODEX_HOME`) | `rollout-<ts>-<uuid>.jsonl` | `session_index.jsonl` thread name / first prompt | `codex resume <id>` | `codex <prompt>` |
-| Antigravity CLI | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` (`AGY_HOME`) | per-conversation dir | `annotations/<id>.pbtxt` `title:` (octal-escaped UTF-8) | `agy --conversation <id>` | `agy -i <prompt>` |
+| Antigravity CLI | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` (override variable unverified; `AGY_HOME` assumed until checked) | per-conversation dir | `annotations/<id>.pbtxt` `title:` (octal-escaped UTF-8) | `agy --conversation <id>` | `agy -i <prompt>` |
 
 - **Claude Code resume quirk**: `claude --resume` only searches the project folder derived from
   the *current* directory (slug = every non-alphanumeric char → `-`). Resume normally runs in
   the recorded folder, so the slug matches. Only when that folder no longer exists (the session
   then opens from home) does resume fail with "Failed to resume session". Decision: in that
-  case only, place a byte-identical copy at the home slug; never overwrite a copy that is longer
-  or not a prefix of the source (prototype `prepare_claude`, Constitution II), and say so.
+  case only, place a byte-identical copy at the home slug; never overwrite a copy there that is
+  longer than the source or has diverged from it (is not a byte prefix of the source); if such
+  a copy exists, resume is refused with an explanation (prototype `prepare_claude`,
+  Constitution II). The user is told whenever a copy is placed.
 - **Duplicates**: the same id can appear twice on one machine (e.g. a Claude session resumed
   from another folder); list it once, using the largest file.
 - **Sessions from other machines**: out of v1 (spec Clarifications Q4). Neither Claude Code nor
@@ -82,8 +93,11 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Sub-agents**: Claude `agent-*`, Antigravity sub-agent conversations (first SYSTEM_MESSAGE
   matches a sender pattern) are hidden.
 - **Next adapters**: Gemini CLI, OpenCode (both appear in comparable tools); out of v1.
+- **Alternatives considered**: reading the agents' own indexes only (Codex SQLite,
+  `session_index.jsonl`) — not available for every agent and may lag the transcript files;
+  asking each agent CLI to list its sessions — no agent offers a machine-readable listing.
 
-## R6. Relay (handoff) mechanism
+## R6. Relay mechanism
 
 - **Decision** (spec Clarifications Q1): Start the target agent's CLI with a short opening
   message (contract: [cli.md](contracts/cli.md#relay-opening-message-text-contract)) that
@@ -102,8 +116,8 @@ formats is officially documented, hence fixtures (Constitution III).
     command for the next page. Reason: agents cap command output (Claude Code's default is
     about 30,000 characters); in the 2026-12-09 test Claude worked around a 44,727-character
     transcript by redirecting it to a file and reading that, which other agents may not do.
-  - The opening message stays under ~1,000 characters, well inside the Windows command-line
-    limit (32,767) and cmd.exe's (8,191).
+  - The opening message is at most 1,200 characters, well inside the Windows command-line
+    limit (32,767) and cmd.exe's (8,191). Its title is secret-masked like all other output.
 - **Rationale**: This is the owner's working mechanism (target started with "continue this,
   load it with the skill"), with the skill replaced by a command so nothing is installed.
   Test on 2026-12-09 (one run each): Claude Code and Codex given the load command recovered
@@ -138,6 +152,12 @@ formats is officially documented, hence fixtures (Constitution III).
   `after_exit = "shell" | "close"` and `use_shell = true | false`.
 - **Rationale**: Prototype lessons — terminals spawn launchers with a minimal GUI PATH (macOS),
   and users wrap agents in shell functions; running through a login shell finds them.
+- **Popups**: integrations that open a popup or floating pane (tmux, Zellij) pass
+  `--after-exit close`, so the popup closes when the agent exits instead of staying open on a
+  shell.
+- **Alternatives considered**: spawning the agent directly without a shell (misses aliases and
+  profile PATH); asking the terminal to open a new tab for the agent (terminal-specific, breaks
+  Constitution I).
 
 ## R8. Terminal integration surface
 
@@ -149,6 +169,9 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Rationale**: The key belongs to the user's environment; the binary stays terminal-agnostic.
 - **Startup keystroke leak**: the prototype saw Esc arriving in the first ~0.4 s of a new tab
   and closing the picker; ignore Esc for the first 400 ms.
+- **Alternatives considered**: an OS-global hotkey daemon (needs a background process and OS
+  permissions; out of scope per spec Assumptions); plugins per terminal (more code per target
+  for the same result).
 
 ## R9. Companion skill and optional MCP
 
@@ -156,10 +179,16 @@ formats is officially documented, hence fixtures (Constitution III).
   commands so an agent can find past sessions on request ("the Codex session about login").
   Relay does not depend on it. `agent-relay skill install` copies it into each detected agent's
   user skill folder — observed: `~/.claude/skills/`, `~/.codex/skills/`,
-  `~/.gemini/config/skills/` — creating a new folder only, never editing existing ones. MCP
-  server (`agent-relay mcp`, stdio) is a P3 follow-up exposing the same commands.
+  `~/.gemini/config/skills/` — as `agent-relay/` with a marker file recording the hash of each
+  file written. It writes only into an absent folder, or upgrades a folder whose marker
+  matches and whose files are unchanged; anything else is left untouched and reported. MCP
+  server (`agent-relay mcp`, stdio) is a follow-up after v1 exposing the same commands.
 - **Rationale**: Constitution VI — agents and the TUI must see the same parser output. The
   owner's current setup keeps a separate Python parser for the skill; this design removes it.
+  The marker rule lets upgrades work without ever overwriting a user's own or edited files
+  (recorded in plan Complexity Tracking, Constitution II).
+- **Alternatives considered**: a `--force` overwrite (can destroy a user's edits); asking users
+  to copy the file by hand (error-prone, defeats `doctor`'s version check).
 
 ## R10. Card art
 
@@ -169,6 +198,9 @@ formats is officially documented, hence fixtures (Constitution III).
   Users may supply their own frames file (plain text frames) or an SVG path to extrude.
 - **Rationale**: The prototype's renderer (SDF bevel extrusion, 30 fps, ~1 ms/frame) is
   reusable with any outline; only the third-party outlines/mascots must go.
+- **Alternatives considered**: agent logos or mascots (trademarks; Constitution VII); no art
+  (loses the recognisable picker the owner's flow is built around; reduce-motion covers users
+  who do not want it).
 
 ## R11. Distribution
 
@@ -176,14 +208,22 @@ formats is officially documented, hence fixtures (Constitution III).
   targets, publish GitHub Releases with checksums, a shell/PowerShell installer and a Homebrew
   tap; Scoop bucket and winget manifest updated from the release; `cargo install agent-relay`.
 - **Rationale**: Constitution "built by CI, never by hand"; one tool covers most channels.
+- **Alternatives considered**: hand-written release workflow per channel (more to maintain);
+  npm or PyPI wrappers around the binary (fast-resume ships via uv/npm; useful later for reach,
+  but adds a runtime to install).
 
 ## R12. Fixture and drift testing
 
-- **Decision**: `fixtures/<agent>/<format-version>/` holds anonymised real transcripts produced
-  by an `xtask anonymize` command (replaces text with same-length lorem, keeps structure,
-  ids and timestamps). Snapshot the parsed `Session`/`Turn` output with `insta`. A scheduled CI
-  job installs the latest agent CLIs and runs a smoke conversation where possible, to catch
-  format changes early (SC-006).
+- **Decision**: `fixtures/<agent>/<format-version>/` holds a miniature copy of the agent's
+  store as a directory tree — transcripts plus every side file the adapter reads (Claude
+  project folders, Codex `session_index.jsonl`, Antigravity `annotations/*.pbtxt` and
+  per-conversation directories) — produced by an `xtask anonymize` command (replaces text
+  with same-length lorem, keeps structure, ids and timestamps). Adapters are pointed at a
+  fixture root through their location override. Snapshot the parsed `Session`/`Turn` output
+  with `insta`. A scheduled CI job installs the latest agent CLIs and runs a smoke
+  conversation where possible, to catch format changes early (SC-006).
+- **Alternatives considered**: synthetic hand-written transcripts only (miss real-world
+  records); keeping un-anonymised real transcripts (privacy, Constitution V spirit).
 
 ## R13. Search over the user's own messages
 
@@ -192,8 +232,9 @@ formats is officially documented, hence fixtures (Constitution III).
   whitespace-separated word of the query must occur in the session's searchable text. When a
   session matches only through a message, the row shows that message's matching line,
   truncated around the hit.
-- **Bounds**: per session, store the cleaned text of each user message up to 2,000 characters
-  (pasted logs are cut) — typically a few KB per session, kept in the index (R3).
+- **Bounds**: per session, store the cleaned text of each user message up to its first 2,000
+  characters (pasted logs are cut; FR-003 states this limit) — typically a few KB per session,
+  kept in the index (R3).
 - **Rationale**: fuzzy matching over long free text matches almost anything; substring over
   messages plus fuzzy over short fields keeps results meaningful. No separate full-text index,
   so the first-frame budget holds (Constitution IV).
@@ -211,12 +252,17 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Rationale**: the agents' own pickers already cover "this folder" (`codex resume` filters by
   cwd unless `--all`; `claude --resume` is folder-scoped); cross-agent browsers default to
   all sessions with a folder filter (fast-resume `dir:` / `-d`, agent-sessions `f`).
+- **Alternatives considered**: current-folder sessions first, then the rest (no precedent
+  found); current folder only with a key for all (what the agents' own pickers already do).
 
 ## R15. Secret masking and cross-vendor notice
 
-- **Decision** (spec Clarifications, Q6): `transcript.rs` passes every rendered line through a
-  masker before paging; matches become `[secret masked]`. The card picker footer reads
-  "<target> will read this conversation (secrets in known formats are masked)".
+- **Decision** (spec Clarifications, Q6; FR-018): one masker (`mask.rs`) is applied at every
+  exit point where text leaves the tool for another program or agent: transcript pages,
+  `--format json`, `list`/`search` JSON (titles, `via_message`) and the relay opening message
+  (title). Matches become `[secret masked]`. The TUI's own screen is not masked (it never
+  leaves the machine). The card picker footer reads "<target> will read this conversation
+  (secrets in known formats are masked)".
 - **Patterns (v1)**: well-known prefixed keys and tokens (e.g. `sk-…`, `sk-ant-…`, `ghp_…`,
   `github_pat_…`, `xox[baprs]-…`, `AKIA…`, `AIza…`), JWTs (three base64url parts), PEM private
   key blocks, `Authorization: Bearer …` values, and the value side of assignments whose name
@@ -256,13 +302,21 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Decision** (spec Clarifications, Q8):
   - **No colour-only cues**: rows always show the agent name (or its glyph plus name in the
     header legend); the selected row has a `›` marker and reverse video, not just colour.
-  - **Themes**: two built-in palettes, dark and light, each checked to ≥ 4.5:1 for every
-    foreground/background pair used. `ui.theme = auto | dark | light`; `auto` asks the
-    terminal for its background colour (OSC 11, ~50 ms timeout), then tries `COLORFGBG`, then
-    assumes dark. Body text uses the terminal's own default colours; palette colours are for
-    accents. To protect the 50 ms first-frame budget (Constitution IV), the detected result is
-    cached per terminal (keyed by `TERM_PROGRAM`, `TERM`, `COLORFGBG`) and the first frame uses
-    the cache; the OSC 11 query runs only when no cache entry exists.
+  - **Themes**: two built-in palettes — light, each colour ≥ 4.5:1 against white; dark, each
+    ≥ 4.5:1 against black (SC-009). `ui.theme = auto | dark | light`; `auto` asks the terminal
+    for its background colour (OSC 11, ~50 ms timeout), then tries `COLORFGBG`.
+    - Exact background known (OSC 11): pick the palette by luminance, then check each palette
+      colour against that exact background and replace any below 4.5:1 with the terminal's
+      default foreground (FR-021 holds on tinted themes such as Solarized).
+    - Only light/dark known (`COLORFGBG`): use that palette.
+    - Unknown: no palette colours at all — terminal default colours plus bold, reverse and
+      markers, the same rendering as `NO_COLOR` (FR-021).
+    Body text always uses the terminal's own default colours; palette colours are accents.
+    To protect the 50 ms first-frame budget (Constitution IV), the detected background is
+    remembered per terminal (keyed by `TERM_PROGRAM`, `TERM`, `COLORFGBG`) in the **state**
+    directory — not the cache directory, which Constitution V reserves for data already in the
+    agents' stores — and the first frame uses it; the OSC 11 query runs only when nothing is
+    remembered.
   - **`NO_COLOR`** (no-color.org): when set and non-empty, no colour is emitted; bold, reverse
     and markers carry the meaning.
   - **Screen-reader mode** (`--screen-reader` or `ui.screen_reader = true`): a separate plain
@@ -272,7 +326,8 @@ formats is officially documented, hence fixtures (Constitution III).
     relay / preview) → for relay, numbered targets. It shares the compact picker's text and
     the CLI's commands, so it adds a front-end, not new logic (Constitution VI).
   - **Reduce motion** stays as specified; screen-reader mode implies it.
-- **Testing**: palette contrast computed in a unit test (WCAG relative-luminance formula);
+- **Testing**: palette contrast computed in a unit test (WCAG relative-luminance formula),
+  including the per-colour fallback against sample tinted backgrounds;
   screen-reader mode covered by snapshot tests of its exact output; a manual pass with NVDA
   (Windows) and VoiceOver (macOS) per release (SC-009).
 - **Alternatives considered**: relying on terminal-side accessibility only (full-screen TUIs

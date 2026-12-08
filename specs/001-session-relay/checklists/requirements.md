@@ -8,7 +8,7 @@
 
 - [x] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
-- [x] Written for non-technical stakeholders
+- [ ] Written for non-technical stakeholders
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
@@ -33,14 +33,13 @@
 
 - Terminal, shell and agent product names (WezTerm, tmux, Claude Code, …) appear because they
   are the user-facing integration targets, not implementation choices.
-- SC-006 refers to a "fixture suite"; it is kept because format-drift detection is a
-  user-visible reliability promise from the constitution (Principle III).
-- Re-validated after `/speckit-clarify` (Session 2026-12-09, 5 questions, then 3 more on
-  cross-vendor exposure, language and accessibility): 16/16 → 16/16, no state changes. Relay
-  mechanism, search scope, supported agents, cross-machine sync, list order, secret masking,
-  interface language and accessibility are recorded in the spec's Clarifications; no
-  OS-global hotkey remains an Assumption.
-- `NO_COLOR`, NVDA and VoiceOver are named in FR-021/SC-009 as user-facing standards and
-  assistive tools, not implementation choices.
-- FR-017's `dir:<text>` filter syntax is a user-facing interaction, not an implementation
-  detail.
+- 2026-12-09, after 8 clarify answers and an independent conformance review: 16/16 → 15/16.
+  The review found that several items had been passed generously (an implementation-level
+  debounce clashing with SC-002, FR-003/FR-016/FR-021 contradicting the design, untestable
+  SC-003, agent commands in the Context). Those were fixed in the spec and design in the same
+  revision, so the remaining marks reflect the revised text.
+- "Written for non-technical stakeholders" stays unchecked on purpose: the users are
+  developers, and user-facing terms such as `dir:<text>`, `NO_COLOR`, screen readers by name
+  (NVDA, VoiceOver) and the `[secret masked]` placeholder are kept because they are what users
+  see and test against. They are not implementation choices.
+- SC-006 is a post-release outcome measured over releases, not a pre-release gate.

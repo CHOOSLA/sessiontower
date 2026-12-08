@@ -1,4 +1,4 @@
-# Feature Specification: Session Relay — find, resume and hand off coding-agent sessions
+# Feature Specification: Session Relay — find, resume and relay coding-agent sessions
 
 **Feature Branch**: `main` (no feature branch; Spec Kit git extension not installed)
 
@@ -14,8 +14,7 @@ can use it, without running several heavy agent desktop apps side by side."
 ## Context
 
 Developers now use more than one terminal coding agent. Each agent keeps its own history and
-offers only its own picker (`claude --resume`, `codex resume`, …), scoped to one agent and
-often to one directory. Seeing several conversations at once means opening several desktop
+offers only its own resume picker, scoped to one agent and often to one directory. Seeing several conversations at once means opening several desktop
 apps, which is slow and memory-hungry. Existing open-source tools either browse history *or*
 move a session between agents, but not both in one flow: the leading browser (fast-resume)
 resumes only in the original agent, and the relay tools assume the source session is still open
@@ -33,25 +32,19 @@ resume, or relay it to a different agent**.
   continue the source conversation, and the message contains the read-only command that prints
   that conversation's cleaned transcript. The receiving agent reads the transcript and
   summarises it itself. Nothing has to be installed; the companion skill is optional. The
-  transcript excludes compaction summaries and duplicated records. (Evidence: the owner's
-  existing setup works this way; on 2026-12-09 fresh Claude Code and Codex sessions given this
-  message recovered decisions, file paths and next steps, while sessions given only an excerpt
-  could not name any file path.)
+  transcript excludes compaction summaries and duplicated records.
 - Q: When the user types in the list, what text is matched? → A: Title, folder and agent name,
-  plus every message the user typed in that session. Assistant replies are not searched in v1,
-  so no separate full-text index is needed and the first-frame budget is kept.
+  plus every message the user typed in that session. Assistant replies are not searched in v1.
 - Q: Which agents does v1 support? → A: Claude Code, Codex CLI and Antigravity CLI. Other
   agents (Gemini CLI, OpenCode, …) are added after v1 as new adapters; the adapter structure
   must not need changes elsewhere to add one.
 - Q: Does v1 handle sessions that arrive from other machines through sync? → A: No. v1 handles
-  sessions stored on this machine and assumes no sync method, because how and in what layout
-  users sync is unknown (neither Claude Code nor Codex syncs natively; third-party tools each
-  differ). Only sync-independent cases are handled: a missing recorded folder falls back to home
-  with a notice, and a session id seen twice is listed once. Cross-machine sync is out of scope.
-- Q: In what order does the list open? → A: All sessions from every folder, newest first (the
-  common pattern of cross-agent browsers such as fast-resume and agent-sessions; the agents' own
-  pickers already cover "this folder only"). One key narrows the list to sessions of the current
-  folder and back, and typing `dir:<text>` in the filter narrows by folder.
+  sessions stored on this machine and assumes no sync method. Only sync-independent cases are
+  handled: a missing recorded folder falls back to home with a notice, and a session id seen
+  twice is listed once. Cross-machine sync is out of scope.
+- Q: In what order does the list open? → A: All sessions from every folder, newest first. One
+  key narrows the list to sessions of the current folder and back, and typing `dir:<text>` in
+  the filter narrows by folder.
 - Q: When relaying, how is the fact handled that the conversation goes to another vendor's AI?
   → A: The card picker shows a one-line notice that the conversation's content will be read
   by the chosen agent, and the transcript printed for relay masks common secret formats (API
@@ -156,8 +149,8 @@ right folder and its first reply shows it knows what the original conversation w
 5. **Given** a session in which the user pasted an API key, **When** it is relayed, **Then**
    the picker said the conversation will be read by the target agent, and the transcript the
    target agent loads shows `[secret masked]` where the key was.
-5. **Given** the user picks the same agent, **When** relayed, **Then** a new session of that
-   agent starts with the handoff (the original session stays untouched).
+6. **Given** the user picks the same agent, **When** relayed, **Then** a new session of that
+   agent starts with the relay opening message (the original session stays untouched).
 
 ---
 
@@ -197,8 +190,9 @@ one snippet, press the key, and reach Story 1's list without installing anything
 ### User Story 5 - Agents can use the same history (Priority: P3)
 
 Inside any agent, the user can ask "pull up the conversation where we fixed the login bug from
-Codex". A companion skill (and optionally an MCP server) lets the agent list, search and read
-sessions from all agents through the same tool, so the agent and the list always agree.
+Codex". An optional companion skill lets the agent list, search and read sessions from all
+agents through the same tool, so the agent and the list always agree. (An MCP server offering
+the same is a follow-up after v1.)
 
 **Why this priority**: Useful on its own (finding a past conversation from inside an agent), but
 the core flow works without it.
@@ -224,7 +218,8 @@ topic; confirm it is found and its transcript is read.
   another folder): one entry is shown, using the most complete copy.
 - The session's recorded folder no longer exists and the agent can only resume sessions recorded
   under the current folder (Claude Code): the tool places a copy where the agent looks, never
-  overwriting a copy that is further along, and says so (Constitution II).
+  overwriting a copy there that is longer or has diverged from the source, and says so
+  (Constitution II).
 - Sub-agent / background-task transcripts are hidden from the list.
 - Thousands of sessions: the list still opens within budget; older entries load on scroll or
   search.
@@ -251,33 +246,51 @@ topic; confirm it is found and its transcript is read.
   their default locations and from each agent's documented location overrides.
 - **FR-002**: System MUST open with all discovered sessions from every folder in one list with
   agent, title, project folder and relative last-active time, ordered by last activity.
-- **FR-017**: Users MUST be able to toggle with one key between all sessions and only sessions
-  whose folder is the current folder, and to narrow by folder by typing `dir:<text>` in the
-  filter. The toggle state MUST be visible on screen.
-- **FR-003**: Users MUST be able to filter the list by fuzzy text over title, folder, agent name
-  and the text of every user message in the session; assistant replies are not matched in v1.
-  When a session matches only through a user message, the list MUST show that message's
-  matching line so the user sees why it matched.
+- **FR-003**: Users MUST be able to filter the list by typed text. Title, folder and agent name
+  are matched fuzzily; the user's own messages in the session are matched when every typed word
+  appears in them (case-insensitive), searching at least the first 2,000 characters of each
+  message. Assistant replies are not matched in v1. When a session matches only through a user
+  message, the list MUST show that message's matching line so the user sees why it matched.
 - **FR-004**: System MUST show a preview of the selected session: title, start–end time, user
   turn count, working folder, and the last exchanges (default 8) with speaker labels.
 - **FR-005**: Users MUST be able to resume the selected session in its original agent and
   folder with one key.
 - **FR-006**: Users MUST be able to start a new session of any installed agent in the current
-  folder from the same list.
+  folder from the same list, choosing the agent in the same picker used for relay.
 - **FR-007**: Users MUST be able to relay the selected session to any installed agent,
-  including a new session of the same agent, through a card picker with keyboard navigation.
+  including a new session of the same agent, through a card picker operated by keyboard, where
+  any card can be chosen with a single key. Keys are defined in the key contract
+  ([contracts/keys.md](contracts/keys.md)).
 - **FR-008**: A relay MUST start the target agent in the session's folder with a short opening
   message that identifies the source session (agent, short id, title) and asks the agent to
   load and continue it using a read-only command included in the message. The relay MUST NOT
   require any skill, MCP server or hook in the target agent, and MUST NOT write to the target
   agent's own storage.
-- **FR-016**: The transcript printed for relay MUST contain only user and assistant messages in
-  order, without compaction summaries, duplicated records or sub-agent transcripts.
-- **FR-018**: The transcript printed for relay MUST replace common secret formats (API keys,
-  access tokens, private key blocks, and values assigned to names containing password, secret,
-  token or key) with `[secret masked]`, and the card picker MUST state in one line that the
-  selected conversation will be read by the target agent. Neither may add a keystroke to the
-  relay (SC-003).
+- **FR-009**: System MUST never modify or delete an agent's own files (Constitution II).
+- **FR-010**: System MUST offer a machine-readable interface to list, search, preview and
+  export sessions, used by the companion skill and integrations.
+- **FR-011**: System MUST make no network requests (Constitution V).
+- **FR-012**: System MUST provide integration snippets for WezTerm, tmux, Zellij, kitty,
+  Windows Terminal, and zsh/bash/fish/PowerShell key bindings.
+- **FR-013**: System MUST let users override per-agent colour, glyph, resume command and
+  start command in an optional config file. Support for agents beyond the three built in
+  arrives with new releases of the tool, not through user configuration.
+- **FR-014**: The card picker MUST show a small animated figure per agent made from original
+  artwork (Constitution VII), and MUST respect a "reduce motion" setting.
+- **FR-015**: System MUST work when only a subset of the supported agents is installed.
+- **FR-016**: The transcript printed for relay MUST contain the user and assistant messages in
+  order, with each tool call reduced to one line naming the tool and its target, and without
+  compaction summaries, duplicated records or sub-agent transcripts.
+- **FR-017**: Users MUST be able to toggle with one key between all sessions and only sessions
+  whose folder is the current folder, and to narrow by folder by typing `dir:<text>` in the
+  filter. The toggle state MUST be visible on screen.
+- **FR-018**: Every output of the tool that another program or agent can read — the relay
+  transcript, the relay opening message (including the session title), and all
+  machine-readable list, search and show output — MUST replace common secret formats (API keys,
+  access tokens, private key blocks, and values assigned to names containing password, passwd,
+  secret, token, api_key or apikey) with `[secret masked]`. The card picker MUST state in one
+  line that the selected conversation will be read by the target agent. Neither may add a
+  keystroke to the relay (SC-003).
 - **FR-019**: All user-facing text, including the relay opening message, MUST be shown in the
   language chosen from the operating system's language setting, falling back to English when
   that language is not available, and MUST be overridable in config. v1 MUST ship English and
@@ -287,24 +300,14 @@ topic; confirm it is found and its transcript is read.
   columns or get cut mid-character.
 - **FR-021**: Colour MUST never be the only way information is shown: every agent is also
   identified by its name or glyph as text, and selection is shown by more than colour. The tool
-  MUST honour `NO_COLOR` and keep text contrast at or above 4.5:1 against both light and dark
-  terminal backgrounds.
+  MUST honour `NO_COLOR`. Any colour it applies to text MUST have at least 4.5:1 contrast
+  against the terminal's actual background, light or dark; when the background cannot be
+  determined, the tool MUST use only the terminal's own default colours plus bold and reverse
+  video.
 - **FR-022**: A screen-reader mode MUST offer the whole flow (filter, choose, resume, relay,
   choose target) as plain line-by-line output with numbered choices, without screen redraws,
   cursor movement or animation; it MUST be enabled by config or a command-line option and MUST
   NOT need a minimum terminal size.
-- **FR-009**: System MUST never modify or delete an agent's own files (Constitution II).
-- **FR-010**: System MUST offer a machine-readable interface to list, search, preview and
-  export sessions, used by the companion skill and integrations.
-- **FR-011**: System MUST make no network requests (Constitution V).
-- **FR-012**: System MUST provide integration snippets for WezTerm, tmux, Zellij, kitty,
-  Windows Terminal, and zsh/bash/fish/PowerShell key bindings.
-- **FR-013**: System MUST let users override per-agent colour, glyph, resume command and
-  start command in an optional config file, and add agents beyond the three built in only
-  through new adapters in the tool itself (not user scripts).
-- **FR-014**: The card picker MUST show a small animated figure per agent made from original
-  artwork (Constitution VII), and MUST respect a "reduce motion" setting.
-- **FR-015**: System MUST work when only a subset of the supported agents is installed.
 
 ### Key Entities
 
@@ -316,8 +319,8 @@ topic; confirm it is found and its transcript is read.
 - **Turn**: one exchange item in a session; speaker (user/assistant/tool), time, text.
 - **Brief**: a bounded excerpt of a session used for the preview pane.
 - **Relay**: source session + target agent + opening message (identification + load command).
-- **Transcript**: the cleaned, secret-masked user/assistant messages of a session, printed in
-  pages for the receiving agent.
+- **Transcript**: the cleaned, secret-masked user/assistant messages of a session, with
+  one-line tool calls, printed in pages for the receiving agent.
 
 ## Success Criteria *(mandatory)*
 
@@ -327,14 +330,15 @@ topic; confirm it is found and its transcript is read.
   0.05 s of launch on a typical laptop (after the first run).
 - **SC-002**: Moving the selection to an already-previewed session updates the preview with no
   perceptible delay (≤ 0.03 s); first preview of a 25 MB session ≤ 0.3 s.
-- **SC-003**: From key press to the target agent starting with context, a relay takes at most
-  3 keystrokes after the session is selected.
+- **SC-003**: Once a session is selected, relaying it to any installed agent takes at most
+  3 keystrokes in the tool (prompts shown afterwards by the target agent itself are not
+  counted).
 - **SC-004**: A new user on any tier-1 OS goes from "not installed" to "first resume via
   hotkey" in under 5 minutes following the README.
 - **SC-005**: The tool's idle memory while the list is open stays under 30 MB, versus
   hundreds of MB per agent desktop app.
-- **SC-006**: When an agent ships a transcript-format change, the fixture suite flags it
-  before users report it in at least 80% of cases (tracked over releases).
+- **SC-006**: When an agent ships a transcript-format change, the project's automated checks
+  detect it before users report it in at least 80% of cases (outcome tracked over releases).
 - **SC-007**: Every secret in the published sample set (one or more examples per supported
   secret format) is masked in the relay transcript, and no line of a sample conversation
   without secrets is altered.
@@ -343,8 +347,9 @@ topic; confirm it is found and its transcript is read.
   every screen is fully English. Every translation file covers 100% of the English strings at
   release, or the missing ones are listed in the release notes.
 - **SC-009**: The full flow (find, resume, relay to another agent) can be completed in
-  screen-reader mode with NVDA (Windows) and VoiceOver (macOS) without sighted help, and all
-  default colour pairs measure ≥ 4.5:1 contrast on both a white and a black background.
+  screen-reader mode with NVDA (Windows) and VoiceOver (macOS) without sighted help; every
+  colour of the light palette measures ≥ 4.5:1 against white and every colour of the dark
+  palette ≥ 4.5:1 against black.
 
 ## Assumptions
 

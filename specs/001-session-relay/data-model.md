@@ -1,8 +1,18 @@
 # Data Model: Session Relay
 
-All entities are in-memory structures in `relay-core`; only `IndexEntry` and `BriefCache`
-are persisted (cache dir). Nothing is written to agent stores except the Claude relocation copy
-when a session's recorded folder is gone (Constitution II, research R5).
+All entities are in-memory structures in `relay-core`. Persisted files, and nothing else:
+
+| Where | What | Constitution |
+|-------|------|--------------|
+| cache dir | `IndexEntry`, `BriefCache`, Antigravity title cache — derived only from agent stores | V |
+| state dir | `TerminalTheme`, `LaunchStats` — small records that are not agent data | V (not caches) |
+| config dir | `config.toml`, written only by the user | — |
+| agent stores | Claude relocation copy when a session's recorded folder is gone (R5); optional skill folder on `skill install` (R9) | II, Complexity Tracking |
+
+Cache dir = `$XDG_CACHE_HOME/agent-relay` (macOS `~/Library/Caches/agent-relay`, Windows
+`%LOCALAPPDATA%\agent-relay\cache`). State dir = `$XDG_STATE_HOME/agent-relay` (default
+`~/.local/state/agent-relay`; macOS `~/Library/Application Support/agent-relay/state`,
+Windows `%LOCALAPPDATA%\agent-relay\state`).
 
 ## AgentId
 
@@ -33,7 +43,7 @@ new variants with an adapter.
 | cwd | path? | project folder as recorded; `cwd_exists` computed at launch |
 | first_at / last_at | timestamp | last_at = time of last user or assistant message (not file mtime) |
 | user_turns | u32 | count of real user prompts (commands/system injections excluded) |
-| user_texts | Vec<string> | cleaned user messages, each ≤ 2,000 chars; search only (research R13) |
+| user_texts | Vec<string> | cleaned user messages, each cut to its first 2,000 chars; search only (FR-003, research R13) |
 | transcript | path | the file chosen after de-duplication (largest) |
 | is_subagent | bool | hidden from list when true |
 | parse_warnings | u32 | unknown/invalid records skipped |
@@ -61,12 +71,12 @@ Identity across refreshes: `(agent, id)`. The list keeps the selection on this k
 | Field | Type | Notes |
 |-------|------|-------|
 | session | Session | header source |
-| turns | Vec<Turn> | user + assistant in order; compaction summaries, duplicate records and sub-agent transcripts removed (FR-016); tool turns one line each |
+| turns | Vec<Turn> | user + assistant in order, tool calls as one line each (`<tool>: <target>`); compaction summaries, duplicate records and sub-agent transcripts removed (FR-016) |
 | masked | u32 | number of `[secret masked]` replacements (shown in the page-1 header) |
 | pages | Vec<string> | rendered markdown, secret-masked (FR-018), split at turn boundaries, each ≤ 20,000 chars (a single longer turn is split inside); every page ends with `page i/n` and the next-page command |
 
 Deterministic: same transcript file and same patterns → same pages (fixture-testable).
-`show --format json` applies the same masking.
+The same masker applies to every machine-readable output and the opening message (FR-018).
 
 ## SearchMatch
 
@@ -92,7 +102,7 @@ must match (research R13, R14).
 | target | AgentId | may equal source.agent → new session of same agent |
 | cwd | path | source.cwd if it exists, else home (user is told) |
 | load_command | string | `<abs path of this binary, forward slashes> show <agent>:<id> --transcript` |
-| opening_message | string | fixed template + source identity + load_command; ≤ ~1,000 chars; no transcript content |
+| opening_message | string | fixed template + source identity (masked title) + load_command; ≤ 1,200 chars; no transcript body |
 | command | string | target.start_cmd rendered with shell-quoted `{prompt}` / `{name}` |
 
 State: `Composed → Launched` (no persistence; dry-run prints `command`).
@@ -112,3 +122,21 @@ Atomic write (temp + rename).
 
 `cache_dir/agent-relay/titles-agy.bin` — pbtxt path → (size, mtime_ns, title). Rebuilt
 lazily; entries for deleted files dropped.
+
+## TerminalTheme (persisted, state dir)
+
+`state_dir/terminal-theme.toml` — key `(TERM_PROGRAM, TERM, COLORFGBG)` → { background RGB or
+`light`/`dark`, detected_at }. Read before the first frame; written after an OSC 11 query
+(research R17). Deleting it only causes one re-query.
+
+## LaunchStats (persisted, state dir)
+
+`state_dir/last-launch.json` — { first_frame_ms, refresh_ms, preview_cached_max_ms,
+animation_frame_max_ms, rss_mb_max, at }. Overwritten at each TUI exit; read by `doctor` and
+the CI budget check (Constitution IV, SC-005).
+
+## SkillMarker (in the skill folder)
+
+`<agent skill dir>/agent-relay/.agent-relay-skill` — { schema_version, files: [{path,
+sha256}] } written by `skill install`; an upgrade proceeds only if every listed file still has
+its recorded hash (research R9).

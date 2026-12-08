@@ -25,8 +25,9 @@ speedups (research R3, R4) and dropping its runtime dependencies (Python, fzf, W
 (index cache), toml, directories, fluent-bundle + sys-locale (i18n), unicode-width +
 unicode-segmentation (wide text), regex (secret masking), insta (tests), dist (release)
 
-**Storage**: Cache files only (index incl. user-message search text, brief cache, title
-cache) in the OS cache dir; optional TOML config. No database, no full-text index.
+**Storage**: Cache dir — index incl. user-message search text, brief cache, title cache
+(derived from agent stores only). State dir — terminal theme and last-launch stats. Optional
+TOML config. No database, no full-text index (data-model persistence table).
 
 **Testing**: `cargo test` — unit, fixture snapshot (insta) per adapter, CLI contract tests
 (assert_cmd), perf check on generated 1,000-session corpus; integration snippet smoke tests.
@@ -39,7 +40,7 @@ cache) in the OS cache dir; optional TOML config. No database, no full-text inde
 25 MB ≤ 300 ms, animation frame ≤ 5 ms, background refresh of 1,000 sessions ≤ 300 ms.
 
 **Constraints**: no network; never write to agent stores except the guarded Claude relocation
-copy (only when the recorded folder is gone); relay needs nothing installed in the target
+copy (only when the recorded folder is gone) and the optional, marker-guarded skill folder; relay needs nothing installed in the target
 agent; transcript pages fit agents' tool-output limits; idle RSS ≤ 30 MB; works with any
 subset of agents installed; sessions on this machine only (no sync assumptions).
 
@@ -53,14 +54,24 @@ Antigravity CLI); 9 integration targets.
 | Principle | Status | Evidence |
 |-----------|--------|----------|
 | I. One Binary, Any Terminal | PASS | Single binary; fzf/Python/WezTerm removed; integrations are snippets ([integrations](contracts/integrations.md)) |
-| II. Agent Data Is Read-Only | PASS with note | Relay writes nothing to the target agent (R6). Only writes to an agent area: Claude relocation copy when the recorded folder is gone (guarded, announced, R5) and the optional `skill install` creating a *new* skill folder on explicit command — neither modifies existing agent files |
-| III. Adapters Isolated & Fixture-Tested | PASS | `relay-core/src/adapters/{claude,codex,agy}.rs`, fixtures per format version, insta snapshots, unknown records counted |
-| IV. Instant by Budget | PASS | Index-first render + background refresh, in-process preview with cache; perf test in CI |
-| V. Local Only | PASS | No network crate dependencies; CI denies `reqwest`/`hyper` via cargo-deny |
-| VI. One Core, Many Front-Ends | PASS | TUI, CLI, relay transcript, skill, MCP all over `relay-core`; skill has no parsing |
+| II. Agent Data Is Read-Only | PASS with note | Relay writes nothing to the target agent (R6). Two writes into agent areas, both in Complexity Tracking: the Claude relocation copy when the recorded folder is gone (never over a longer or diverged copy, announced; R5) and the optional `skill install` (absent folder, or marker-verified unedited upgrade only; R9). Neither modifies an agent's own files |
+| III. Adapters Isolated & Fixture-Tested | PASS | `relay-core/src/adapters/{claude,codex,agy}.rs`; fixtures are miniature store trees incl. side files (R12); insta snapshots; unknown records counted |
+| IV. Instant by Budget | PASS | Index-first render + background refresh (R3); cached previews drawn without debounce (R4); theme read from state, no blocking query on warm start (R17); `LaunchStats` records first frame, cached preview and animation frame maxima for the CI budget check |
+| V. Local Only | PASS | No network crate dependencies; CI denies `reqwest`/`hyper` via cargo-deny. Cache dir holds only data derived from agent stores; theme and launch stats live in the state dir (data-model). Text leaving for another agent is secret-masked (R15) |
+| VI. One Core, Many Front-Ends | PASS | TUI, screen-reader front-end, CLI, relay transcript and skill all over `relay-core`; skill has no parsing |
 | VII. No Borrowed Brands | PASS | Card art = extruded configured glyph or user-supplied art; no third-party outlines in repo |
 
-Post-design re-check (after data-model and contracts): no new violations.
+Post-design re-check (after data-model and contracts, revised 2026-12-09 after an independent
+review):
+
+- II: every persisted write is listed in data-model's persistence table; the two agent-area
+  writes appear in Complexity Tracking with their guards.
+- IV: R4 no longer debounces cached previews (the earlier ~30 ms debounce alone would have
+  consumed the 30 ms budget); R17 keeps the background query off the warm first frame.
+- V: the earlier plan kept the terminal theme in the cache dir; moved to the state dir.
+- VI, VII, I, III: unchanged by the revisions.
+
+No unjustified violations remain.
 
 ## Project Structure
 
@@ -74,6 +85,7 @@ specs/001-session-relay/
 ├── quickstart.md
 ├── contracts/
 │   ├── cli.md
+│   ├── keys.md
 │   ├── config.md
 │   ├── integrations.md
 │   └── skill.md
@@ -113,7 +125,8 @@ crates/
             ├── theme.rs        # dark/light palettes, OSC 11 detection, NO_COLOR
             └── art/            # braille z-buffer renderer (ported from handoff-rs), glyph extrusion
 locales/{en.ftl,ko.ftl}         # Fluent strings, embedded at build (research R16)
-fixtures/{claude,codex,agy}/<format-version>/*.jsonl
+fixtures/{claude,codex,agy}/<format-version>/   # miniature store trees incl. side files (R12)
+fixtures/secrets/               # published secret sample set + secret-free sample (SC-007)
 integrations/{wezterm.lua,tmux.conf,zellij.kdl,kitty.conf,wt.json,zsh.zsh,bash.sh,fish.fish,pwsh.ps1}
 skills/agent-relay/SKILL.md
 xtask/                          # anonymize fixtures, generate perf corpus
@@ -127,24 +140,24 @@ and the skill are data files, not code.
 ## Delivery Phases (for /speckit-tasks)
 
 1. **Core + list (Story 1)**: adapters for 3 agents with fixtures, index with user-message
-   search text, `list/search/resume`, TUI list with filter, `dir:` and folder toggle.
-   Exit: quickstart 1–3, 5, 11.
+   search text, `list/search/resume` with the relocation guard, TUI list with filter, `dir:`,
+   folder toggle and the key contract, `LaunchStats`. String extraction into `en.ftl` and
+   width-aware layout start here, so no text is hard-coded.
+   Exit: quickstart 1–3, 5, 11, 17, 19, 20.
 2. **Preview (Story 2)**: brief, cache, preview pane. Exit: quickstart 4, SC-002.
 3. **Relay (Story 3)**: cleaned, secret-masked, paged transcript (`show --transcript`),
-   opening message, picker with notice line and compact fallback, card art.
-   Exit: quickstart 6, 7, 13; SC-007.
-4. **Reach (Story 4)**: integrations, `doctor`, release pipeline, install docs; English and
-   Korean locales with the `.ftl` CI check; themes, `NO_COLOR`, screen-reader front-end.
-   Exit: quickstart 8, 14–16, SC-004, SC-008, SC-009. (String extraction into `en.ftl` and
-   width-aware layout start in phase 1, so no text is hard-coded.)
-5. **Skill/MCP (Story 5)**: optional skill + install, then `mcp`. Exit: quickstart 12.
-6. **Owner migration** (outside the public scope): point the owner's WezTerm binding at the
-   binary and compare its `list --json` with `convo.py` output on the same machine before
-   switching. The owner's cross-machine sync handling (path mapping, synced duplicates) stays
-   in the owner's own setup; v1 does not take it over.
+   masker on all machine-readable output, opening message, picker with numbered cards, notice
+   line and compact fallback, new-session picker, card art with reduce motion.
+   Exit: quickstart 6, 7, 13, 18, 21; SC-003, SC-007.
+4. **Reach (Story 4)**: integrations (popups pass `--after-exit close`), `doctor`, release
+   pipeline, install docs; English and Korean locales with the `.ftl` CI check; themes,
+   `NO_COLOR`, screen-reader front-end. Exit: quickstart 8, 14–16, SC-004, SC-008, SC-009.
+5. **Skill (Story 5)**: optional skill + marker-guarded install. Exit: quickstart 12.
+   The MCP server is a follow-up after v1.
 
 ## Complexity Tracking
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |-----------|------------|-------------------------------------|
-| Writes a copy into Claude's project folder (II, noted) | `claude --resume` only finds sessions under the cwd-derived folder; when the recorded folder no longer exists the session opens from home and cannot be resumed without it | Refusing to resume such sessions — leaves them reachable only by relay; the copy is guarded (never overwrites a longer copy), announced, and used only in that case |
+| Writes a copy into Claude's project folder (II, noted) | `claude --resume` only finds sessions under the cwd-derived folder; when the recorded folder no longer exists the session opens from home and cannot be resumed without it | Refusing to resume such sessions — leaves them reachable only by relay; the copy is guarded (never overwrites a copy that is longer or has diverged; resume is refused instead), announced, and used only in that case |
+| Writes the optional skill folder into agents' skill directories (II, noted) | Agents load skills only from their own skill directories; the skill is how an agent finds past sessions by topic (Story 5) | Asking users to copy it by hand — error-prone and unversioned; `--force` overwrite — could destroy user edits, so upgrades require the marker hashes to match |

@@ -15,12 +15,12 @@ list_limit = 500
 
 [launch]
 use_shell = true         # run agent through login shell (aliases/PATH)
-after_exit = "shell"     # shell | close
+after_exit = "shell"     # shell | close (popup integrations pass --after-exit close)
 ignore_esc_ms = 400
 
 [agents.claude]
 enabled = true
-color = "#d97757"
+color = "#b35c00"             # checked like palette colours: below 4.5:1 → default fg + doctor warning
 glyph = "C"
 resume = "claude --resume {id}"
 start = "claude -n {name} {prompt}"
@@ -32,8 +32,13 @@ start = "codex {prompt}"
 [agents.agy]
 art = "~/my-art/agy.frames"   # user-supplied frames file or .svg outline
 
-[keys]
+[keys]                       # defaults and meanings: contracts/keys.md
+resume = "enter"
+relay = "tab"
+new_session = "ctrl-o"
 folder_toggle = "ctrl-d"     # all sessions ↔ current folder only
+preview_toggle = "ctrl-t"
+clear_filter = "ctrl-u"
 
 [relay]
 page_chars = 20000           # transcript page size for `show --transcript`

@@ -35,9 +35,12 @@
   are the user-facing integration targets, not implementation choices.
 - SC-006 refers to a "fixture suite"; it is kept because format-drift detection is a
   user-visible reliability promise from the constitution (Principle III).
-- Re-validated after `/speckit-clarify` (Session 2026-12-09, 5 questions, then 1 more on
-  cross-vendor exposure): 16/16 → 16/16, no state changes. Relay mechanism, search scope,
-  supported agents, cross-machine sync, list order and secret masking are recorded in the
-  spec's Clarifications; no OS-global hotkey remains an Assumption.
+- Re-validated after `/speckit-clarify` (Session 2026-12-09, 5 questions, then 3 more on
+  cross-vendor exposure, language and accessibility): 16/16 → 16/16, no state changes. Relay
+  mechanism, search scope, supported agents, cross-machine sync, list order, secret masking,
+  interface language and accessibility are recorded in the spec's Clarifications; no
+  OS-global hotkey remains an Assumption.
+- `NO_COLOR`, NVDA and VoiceOver are named in FR-021/SC-009 as user-facing standards and
+  assistive tools, not implementation choices.
 - FR-017's `dir:<text>` filter syntax is a user-facing interaction, not an implementation
   detail.

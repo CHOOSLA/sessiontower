@@ -57,3 +57,15 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
     secret-free sample comes out unchanged. In the TUI, Tab on a session shows the
     "will read this conversation" line in the picker, and relaying still takes ≤ 3 keys.
     The source transcript file's hash is unchanged. (FR-018, SC-003, SC-007)
+14. **Language** — set the OS (or `LANG=ko_KR.UTF-8`) to Korean: list, preview, picker and the
+    relay opening message (`relay --print`) contain no English UI text; Korean and emoji
+    titles stay aligned in their columns. Set `LANG=de_DE.UTF-8`: everything is English.
+    Remove one key from `ko.ftl`: only that string appears in English, and CI reports it.
+    (FR-019, FR-020, SC-008)
+15. **Colour** — run with `NO_COLOR=1`, then with a light terminal theme: agents and the
+    selected row are identifiable without colour; the contrast unit test passes for both
+    palettes. (FR-021, SC-009)
+16. **Screen reader** — `agent-relay --screen-reader`: find a session by typing, choose it by
+    number, relay it to another agent by number; the output has no escape sequences other
+    than plain newlines (checked by snapshot). Repeat once with NVDA on Windows and once with
+    VoiceOver on macOS. (FR-022, SC-009)

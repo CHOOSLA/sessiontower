@@ -22,7 +22,8 @@ speedups (research R3, R4) and dropping its runtime dependencies (Python, fzf, W
 **Language/Version**: Rust stable (MSRV 1.85, edition 2024)
 
 **Primary Dependencies**: clap, crossterm, ratatui, nucleo (fuzzy), serde + serde_json, postcard
-(index cache), toml, directories, insta (tests), dist (release)
+(index cache), toml, directories, fluent-bundle + sys-locale (i18n), unicode-width +
+unicode-segmentation (wide text), regex (secret masking), insta (tests), dist (release)
 
 **Storage**: Cache files only (index incl. user-message search text, brief cache, title
 cache) in the OS cache dir; optional TOML config. No database, no full-text index.
@@ -103,12 +104,15 @@ crates/
     └── src/
         ├── main.rs             # clap CLI → commands in contracts/cli.md
         ├── cmd/                # list, search, show, resume, relay, new, integrate, skill, doctor
+        ├── plain/              # screen-reader front-end: numbered lines, stdin prompts
         └── tui/
             ├── app.rs          # state machine: List ↔ Picker, selection by (agent,id), folder toggle
             ├── list.rs         # nucleo-backed list widget, matched-message line
             ├── preview.rs      # worker thread + debounce
-            ├── picker.rs       # card picker modal, compact fallback
+            ├── picker.rs       # card picker modal, compact fallback, cross-vendor notice
+            ├── theme.rs        # dark/light palettes, OSC 11 detection, NO_COLOR
             └── art/            # braille z-buffer renderer (ported from handoff-rs), glyph extrusion
+locales/{en.ftl,ko.ftl}         # Fluent strings, embedded at build (research R16)
 fixtures/{claude,codex,agy}/<format-version>/*.jsonl
 integrations/{wezterm.lua,tmux.conf,zellij.kdl,kitty.conf,wt.json,zsh.zsh,bash.sh,fish.fish,pwsh.ps1}
 skills/agent-relay/SKILL.md
@@ -129,7 +133,10 @@ and the skill are data files, not code.
 3. **Relay (Story 3)**: cleaned, secret-masked, paged transcript (`show --transcript`),
    opening message, picker with notice line and compact fallback, card art.
    Exit: quickstart 6, 7, 13; SC-007.
-4. **Reach (Story 4)**: integrations, `doctor`, release pipeline, install docs. Exit: quickstart 8, SC-004.
+4. **Reach (Story 4)**: integrations, `doctor`, release pipeline, install docs; English and
+   Korean locales with the `.ftl` CI check; themes, `NO_COLOR`, screen-reader front-end.
+   Exit: quickstart 8, 14–16, SC-004, SC-008, SC-009. (String extraction into `en.ftl` and
+   width-aware layout start in phase 1, so no text is hard-coded.)
 5. **Skill/MCP (Story 5)**: optional skill + install, then `mcp`. Exit: quickstart 12.
 6. **Owner migration** (outside the public scope): point the owner's WezTerm binding at the
    binary and compare its `list --json` with `convo.py` output on the same machine before

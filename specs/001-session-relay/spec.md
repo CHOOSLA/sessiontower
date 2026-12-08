@@ -58,6 +58,15 @@ resume, or relay it to a different agent**.
   keys, access tokens, private keys, password/secret/token assignments) as `[secret masked]`.
   The agent's own files are not changed; only the printed output is masked. No extra
   confirmation step.
+- Q: How is the interface language chosen, and which languages ship in v1? → A: It follows the
+  operating system's language setting, falls back to English, and can be set in config. v1
+  ships English and Korean; further languages are added as one translation file each. The
+  relay opening message uses the same language.
+- Q: How far does v1 go on accessibility? → A: Keyboard-only use and reduce motion (already
+  specified), plus: colour is never the only cue (agent name or glyph always shown as text),
+  `NO_COLOR` is honoured, text contrast is at least 4.5:1 on both light and dark terminal
+  backgrounds, and a screen-reader mode prints a numbered list and plain prompts line by line
+  with no redraws or animation, enabled by config or a command-line option.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -173,6 +182,15 @@ one snippet, press the key, and reach Story 1's list without installing anything
    the user where they were.
 3. **Given** an agent stores data in a non-default location via its own environment
    variable, **When** the tool runs, **Then** it finds that data.
+4. **Given** the operating system language is Korean, **When** the user opens the list and
+   relays a session, **Then** all interface text and the relay opening message are in Korean,
+   and Korean titles line up in their columns.
+5. **Given** a user with a screen reader turns on screen-reader mode, **When** they find,
+   resume and relay a session, **Then** every step is plain numbered text read in order, with
+   no redraws or animation.
+6. **Given** `NO_COLOR` is set or the terminal has a light background, **When** the list and
+   picker are shown, **Then** each agent and the selection are identifiable without colour and
+   all text stays readable.
 
 ---
 
@@ -215,6 +233,10 @@ topic; confirm it is found and its transcript is read.
 - The target agent is not allowed to run the load command (permission prompt declined, sandbox
   misconfigured): the agent says so in its first reply; the tool does not pretend the context
   was transferred.
+- The operating system language has no translation (e.g. German in v1): everything is shown in
+  English; session titles and messages are always shown as written.
+- A translation file lacks some strings (older translation, newer binary): the missing strings
+  fall back to English individually.
 - A secret in an unrecognised format is not masked; masking reduces accidental exposure but is
   not a guarantee, and the documentation says so. A harmless string that looks like a secret
   may be masked; the receiving agent sees `[secret masked]` in its place.
@@ -256,6 +278,21 @@ topic; confirm it is found and its transcript is read.
   token or key) with `[secret masked]`, and the card picker MUST state in one line that the
   selected conversation will be read by the target agent. Neither may add a keystroke to the
   relay (SC-003).
+- **FR-019**: All user-facing text, including the relay opening message, MUST be shown in the
+  language chosen from the operating system's language setting, falling back to English when
+  that language is not available, and MUST be overridable in config. v1 MUST ship English and
+  Korean; adding a language MUST require only one new translation file.
+- **FR-020**: The list, preview and picker MUST lay out text by its displayed width, so that
+  titles and messages in wide scripts (Korean, Japanese, Chinese) and emoji never misalign
+  columns or get cut mid-character.
+- **FR-021**: Colour MUST never be the only way information is shown: every agent is also
+  identified by its name or glyph as text, and selection is shown by more than colour. The tool
+  MUST honour `NO_COLOR` and keep text contrast at or above 4.5:1 against both light and dark
+  terminal backgrounds.
+- **FR-022**: A screen-reader mode MUST offer the whole flow (filter, choose, resume, relay,
+  choose target) as plain line-by-line output with numbered choices, without screen redraws,
+  cursor movement or animation; it MUST be enabled by config or a command-line option and MUST
+  NOT need a minimum terminal size.
 - **FR-009**: System MUST never modify or delete an agent's own files (Constitution II).
 - **FR-010**: System MUST offer a machine-readable interface to list, search, preview and
   export sessions, used by the companion skill and integrations.
@@ -301,6 +338,13 @@ topic; confirm it is found and its transcript is read.
 - **SC-007**: Every secret in the published sample set (one or more examples per supported
   secret format) is masked in the relay transcript, and no line of a sample conversation
   without secrets is altered.
+- **SC-008**: With the OS language set to Korean, every screen of the main flow (list,
+  preview, picker, relay message) shows no English UI text; with an untranslated language,
+  every screen is fully English. Every translation file covers 100% of the English strings at
+  release, or the missing ones are listed in the release notes.
+- **SC-009**: The full flow (find, resume, relay to another agent) can be completed in
+  screen-reader mode with NVDA (Windows) and VoiceOver (macOS) without sighted help, and all
+  default colour pairs measure ≥ 4.5:1 contrast on both a white and a black background.
 
 ## Assumptions
 

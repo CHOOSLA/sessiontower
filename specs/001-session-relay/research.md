@@ -232,6 +232,54 @@ formats is officially documented, hence fixtures (Constitution III).
   secret-free sample conversation that must come out unchanged (SC-007).
 - **Limits**: unknown formats pass through; documented as best effort.
 
+## R16. Interface language and wide characters
+
+- **Decision** (spec Clarifications, Q7):
+  - Strings live in Fluent files (`locales/<lang>.ftl`, Project Fluent via `fluent-bundle`),
+    embedded in the binary at build time. A new language is one new `.ftl` file in a pull
+    request; Fluent handles plurals and word order per language.
+  - Language = `ui.language` from config if set, else the OS setting (`sys-locale`: `LANG` /
+    `LC_ALL` / `LC_MESSAGES` on Unix, the user UI language on Windows and macOS), else English.
+    Matching is by primary tag (`ko-KR` → `ko`). Missing keys fall back to English one by one.
+  - The relay opening message is a Fluent message too, so it follows the same language.
+  - Relative times ("3 h ago") come from Fluent messages; absolute times use ISO-like
+    `YYYY-MM-DD HH:MM` in local time, which reads correctly in every locale.
+  - Text width: every cell computation uses `unicode-width` (as ratatui does); truncation cuts
+    on grapheme boundaries (`unicode-segmentation`) and adds `…` only when it fits.
+- **CI check**: every `.ftl` file is compared with `en.ftl`; missing keys fail the build for
+  shipped languages (SC-008) and are listed for community ones.
+- **Alternatives considered**: gettext `.po` (needs tooling, weaker on plurals for some
+  languages); plain TOML key/value (no plural or gender rules); English only (Q7 rejected).
+
+## R17. Accessibility
+
+- **Decision** (spec Clarifications, Q8):
+  - **No colour-only cues**: rows always show the agent name (or its glyph plus name in the
+    header legend); the selected row has a `›` marker and reverse video, not just colour.
+  - **Themes**: two built-in palettes, dark and light, each checked to ≥ 4.5:1 for every
+    foreground/background pair used. `ui.theme = auto | dark | light`; `auto` asks the
+    terminal for its background colour (OSC 11, ~50 ms timeout), then tries `COLORFGBG`, then
+    assumes dark. Body text uses the terminal's own default colours; palette colours are for
+    accents. To protect the 50 ms first-frame budget (Constitution IV), the detected result is
+    cached per terminal (keyed by `TERM_PROGRAM`, `TERM`, `COLORFGBG`) and the first frame uses
+    the cache; the OSC 11 query runs only when no cache entry exists.
+  - **`NO_COLOR`** (no-color.org): when set and non-empty, no colour is emitted; bold, reverse
+    and markers carry the meaning.
+  - **Screen-reader mode** (`--screen-reader` or `ui.screen_reader = true`): a separate plain
+    front-end over the same core — prompts read from stdin, results written as numbered lines
+    (`3. Codex · Fix login redirect · app · 2 h ago`), no alternate screen, no cursor
+    addressing, no animation. Flow: query → numbered matches → choose → action (resume /
+    relay / preview) → for relay, numbered targets. It shares the compact picker's text and
+    the CLI's commands, so it adds a front-end, not new logic (Constitution VI).
+  - **Reduce motion** stays as specified; screen-reader mode implies it.
+- **Testing**: palette contrast computed in a unit test (WCAG relative-luminance formula);
+  screen-reader mode covered by snapshot tests of its exact output; a manual pass with NVDA
+  (Windows) and VoiceOver (macOS) per release (SC-009).
+- **Alternatives considered**: relying on terminal-side accessibility only (full-screen TUIs
+  redraw constantly and are effectively unreadable to screen readers); a single palette valid
+  on both backgrounds (only a narrow mid-luminance band reaches 4.5:1 on both white and black,
+  too few distinguishable colours).
+
 ## Comparable projects surveyed
 
 - Browse/resume across agents: angristan/fast-resume (Rust/ratatui, tantivy index, 14 agents

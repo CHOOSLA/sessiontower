@@ -1,6 +1,9 @@
 # CLI Contract (`agent-relay`, JSON schema v1)
 
 All commands accept `--json` (machine output, stable within a MAJOR version) unless noted.
+Global options: `--screen-reader` (plain line-by-line front-end instead of the TUI, research
+R17), `--lang <tag>` (overrides `ui.language` for this run). JSON output and keys are never
+translated; human output follows the interface language.
 Human output may change freely. Errors go to stderr; JSON errors are
 `{"error": {"code": "...", "message": "..."}}`.
 
@@ -64,7 +67,8 @@ Rules:
 - Contains no transcript content; total length ≤ ~1,000 characters (research R6).
 - `<abs-path>` is this binary's absolute path with forward slashes, so the command works in
   the agent's bash, PowerShell or cmd shell.
-- Language of the fixed lines follows `ui.language` in config (default: English).
+- The fixed lines are the Fluent message `relay-opening` in the interface language
+  (research R16); the English text above is the source string.
 - The card picker shows one footer line before a choice is made:
   `<target> will read this conversation (secrets in known formats are masked)` (FR-018).
 - Transcript output (`--transcript` pages and `--format json`) is secret-masked: matches are

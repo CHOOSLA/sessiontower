@@ -1,0 +1,24 @@
+[package]
+name = "agent-relay"
+description = "Find, resume and relay coding-agent sessions from one terminal list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "agent-relay"
+path = "src/main.rs"
+
+[dependencies]
+relay-core.workspace = true
+clap.workspace = true
+crossterm.workspace = true
+ratatui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+insta.workspace = true
+tempfile.workspace = true

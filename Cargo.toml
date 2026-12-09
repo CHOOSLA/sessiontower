@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/relay-core", "crates/agent-relay", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+relay-core = { path = "crates/relay-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+postcard = { version = "1", features = ["use-std"] }
+toml = "0.9"
+directories = "6"
+nucleo-matcher = "0.3"
+regex = "1"
+fluent-bundle = "0.16"
+unic-langid = "0.9"
+sys-locale = "0.3"
+unicode-width = "0.2"
+unicode-segmentation = "1"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.29"
+ratatui = "0.30"
+insta = { version = "1", features = ["yaml"] }
+assert_cmd = "2"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -33,13 +33,13 @@ with the quickstart scenarios that plan.md lists as that phase's exit.
 
 **Purpose**: Workspace, crates and CI skeleton
 
-- [ ] T001 Create the Cargo workspace in `Cargo.toml` with members `crates/relay-core`, `crates/agent-relay`, `xtask`; Rust edition 2024, MSRV 1.85 (plan.md Technical Context)
-- [ ] T002 Create `crates/relay-core/Cargo.toml` and `crates/relay-core/src/lib.rs` declaring the modules of plan.md Source Code (adapters, index, search, brief, transcript, mask, relay, launch, config, i18n, text, state, model) as empty files; dependencies serde, serde_json, postcard, toml, directories, nucleo, regex, fluent-bundle, sys-locale, unicode-width, unicode-segmentation
-- [ ] T003 Create `crates/agent-relay/Cargo.toml`, `crates/agent-relay/src/main.rs` with a clap command tree matching every command and global option in `contracts/cli.md`, and `crates/agent-relay/src/cmd/mod.rs` with one stub file per command (list, search, show, resume, relay, new, integrate, skill, doctor) returning "not implemented"; dependencies relay-core, clap, crossterm, ratatui
-- [ ] T004 [P] Create `xtask/Cargo.toml` and `xtask/src/main.rs` with stub subcommands `anonymize`, `corpus`, `budget` and `ftl-check` (implemented in T010, T021, T045, T071)
-- [ ] T005 [P] Add `deny.toml` that bans network crates (`reqwest`, `hyper`, `ureq`, networking features of `tokio`) for Constitution V and FR-011
-- [ ] T006 [P] Add `.github/workflows/ci.yml` running `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace` and `cargo deny check` on every tier-1 target (plan.md Target Platform): Windows x86_64, macOS aarch64, macOS x86_64, Linux x86_64, Linux aarch64 (Constitution Quality Gates)
-- [ ] T007 [P] Create `locales/en.ftl` (header comment: source language) and `locales/ko.ftl` (empty), embedded at build time (research R16)
+- [X] T001 Create the Cargo workspace in `Cargo.toml` with members `crates/relay-core`, `crates/agent-relay`, `xtask`; Rust edition 2024, MSRV 1.85 (plan.md Technical Context)
+- [X] T002 Create `crates/relay-core/Cargo.toml` and `crates/relay-core/src/lib.rs` declaring the modules of plan.md Source Code (adapters, index, search, brief, transcript, mask, relay, launch, config, i18n, text, state, model) as empty files; dependencies serde, serde_json, postcard, toml, directories, nucleo, regex, fluent-bundle, sys-locale, unicode-width, unicode-segmentation
+- [X] T003 Create `crates/agent-relay/Cargo.toml`, `crates/agent-relay/src/main.rs` with a clap command tree matching every command and global option in `contracts/cli.md`, and `crates/agent-relay/src/cmd/mod.rs` with one stub file per command (list, search, show, resume, relay, new, integrate, skill, doctor) returning "not implemented"; dependencies relay-core, clap, crossterm, ratatui
+- [X] T004 [P] Create `xtask/Cargo.toml` and `xtask/src/main.rs` with stub subcommands `anonymize`, `corpus`, `budget` and `ftl-check` (implemented in T010, T021, T045, T071)
+- [X] T005 [P] Add `deny.toml` that bans network crates (`reqwest`, `hyper`, `ureq`, networking features of `tokio`) for Constitution V and FR-011
+- [X] T006 [P] Add `.github/workflows/ci.yml` running `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace` and `cargo deny check` on every tier-1 target (plan.md Target Platform): Windows x86_64, macOS aarch64, macOS x86_64, Linux x86_64, Linux aarch64 (Constitution Quality Gates)
+- [X] T007 [P] Create `locales/en.ftl` (header comment: source language) and `locales/ko.ftl` (empty), embedded at build time (research R16)
 
 ---
 

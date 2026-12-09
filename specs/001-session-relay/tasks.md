@@ -133,16 +133,16 @@ right agent and folder; `doctor`.
 
 ### Tests for User Story 2
 
-- [ ] T048 [P] [US2] Brief tests in `crates/relay-core/tests/brief.rs`: header, last N turns and per-turn cut from each fixture, backward tail read on the large corpus session (data-model.md `Brief.header`, `Brief.tail`, `Brief.text`)
-- [ ] T049 [P] [US2] `show --brief [--json]` contract test in `crates/agent-relay/tests/cli_show_brief.rs`: shape per `contracts/cli.md`, masked output on `fixtures/secrets/claude/`
+- [X] T048 [P] [US2] Brief tests in `crates/relay-core/tests/brief.rs`: header, last N turns and per-turn cut from each fixture, backward tail read on the large corpus session (data-model.md `Brief.header`, `Brief.tail`, `Brief.text`)
+- [X] T049 [P] [US2] `show --brief [--json]` contract test in `crates/agent-relay/tests/cli_show_brief.rs`: shape per `contracts/cli.md`, masked output on `fixtures/secrets/claude/`
 
 ### Implementation for User Story 2
 
-- [ ] T050 [US2] Implement `Brief` and `BriefCache` in `crates/relay-core/src/brief.rs`: data-model.md `Brief.header`, `Brief.tail` (last N turns, default 8) and `Brief.text` (≤ 1,200 characters per turn), backward tail read, cache files per data-model.md `BriefCache` LRU-pruned to 50 MB (depends on T031)
-- [ ] T051 [US2] Implement the preview worker in `crates/agent-relay/src/tui/preview.rs`: cached briefs drawn immediately, ~30 ms debounce only on cache misses (research R4), Ctrl+T toggle and `ui.preview = right | bottom | hidden` without losing the selection
-- [ ] T052 [US2] Implement `show <ref> --brief [--last N] [--json]` in `crates/agent-relay/src/cmd/show.rs` through the masker (FR-010, FR-018) (depends on T050)
-- [ ] T053 [US2] Record `LaunchStats.preview_cached_max_ms`, `LaunchStats.preview_first_max_ms` and `LaunchStats.preview_first_bytes` in `crates/agent-relay/src/tui/preview.rs`; add a preview step to the bench script in `crates/agent-relay/src/tui/bench.rs` (T045) and extend `cargo xtask budget` in `xtask/src/main.rs` with ≤ 30 ms repeat and ≤ 300 ms first preview of the 25 MB session (SC-002)
-- [ ] T054 [US2] Add preview strings to `locales/en.ftl`
+- [X] T050 [US2] Implement `Brief` and `BriefCache` in `crates/relay-core/src/brief.rs`: data-model.md `Brief.header`, `Brief.tail` (last N turns, default 8) and `Brief.text` (≤ 1,200 characters per turn), backward tail read, cache files per data-model.md `BriefCache` LRU-pruned to 50 MB (depends on T031)
+- [X] T051 [US2] Implement the preview worker in `crates/agent-relay/src/tui/preview.rs`: cached briefs drawn immediately, ~30 ms debounce only on cache misses (research R4), Ctrl+T toggle and `ui.preview = right | bottom | hidden` without losing the selection
+- [X] T052 [US2] Implement `show <ref> --brief [--last N] [--json]` in `crates/agent-relay/src/cmd/show.rs` through the masker (FR-010, FR-018) (depends on T050)
+- [X] T053 [US2] Record `LaunchStats.preview_cached_max_ms`, `LaunchStats.preview_first_max_ms` and `LaunchStats.preview_first_bytes` in `crates/agent-relay/src/tui/preview.rs`; add a preview step to the bench script in `crates/agent-relay/src/tui/bench.rs` (T045) and extend `cargo xtask budget` in `xtask/src/main.rs` with ≤ 30 ms repeat and ≤ 300 ms first preview of the 25 MB session (SC-002)
+- [X] T054 [US2] Add preview strings to `locales/en.ftl`
 
 **Checkpoint**: quickstart 4 passes; US1 still passes
 

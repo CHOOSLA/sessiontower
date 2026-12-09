@@ -2,6 +2,7 @@ mod app;
 mod bench;
 mod list;
 mod memory;
+mod preview;
 
 use crate::cmd::{Context, resume};
 use crossterm::{

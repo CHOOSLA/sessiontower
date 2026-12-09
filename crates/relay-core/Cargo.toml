@@ -23,6 +23,7 @@ unicode-segmentation.workspace = true
 rusqlite.workspace = true
 tempfile.workspace = true
 shlex.workspace = true
+time.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

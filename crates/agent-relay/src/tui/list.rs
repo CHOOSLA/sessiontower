@@ -13,8 +13,7 @@ use relay_core::{
     text::{fit, terminal_line, truncate, truncate_middle, width},
 };
 
-pub(super) fn render(frame: &mut Frame, app: &mut App<'_>) {
-    let area = frame.area();
+pub(super) fn render(frame: &mut Frame, app: &mut App<'_>, area: Rect) {
     if area.is_empty() {
         return;
     }
@@ -55,6 +54,10 @@ pub(super) fn render(frame: &mut Frame, app: &mut App<'_>) {
             &[
                 ("resume", keys.get(Action::Resume).to_string().into()),
                 ("folder", keys.get(Action::FolderToggle).to_string().into()),
+                (
+                    "preview",
+                    keys.get(Action::PreviewToggle).to_string().into(),
+                ),
             ],
         );
         put(

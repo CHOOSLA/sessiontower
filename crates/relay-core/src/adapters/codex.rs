@@ -5,8 +5,8 @@
 //! response items directly. Both are read.
 
 use super::{
-    Adapter, BadRecord, Found, ScanState, Side, Turns, block_text, complete_lines, found_entry,
-    parse_iso_ms, push_turn, tool_line,
+    Adapter, BadRecord, Found, ScanState, Side, TurnRecord, block_text, found_entry,
+    full_tool_line, parse_iso_ms, push_turn,
 };
 use crate::model::{AgentId, Role, Turn};
 use serde_json::Value;
@@ -270,64 +270,61 @@ impl Adapter for Codex {
         side
     }
 
-    fn turns(&self, path: &Path) -> std::io::Result<Turns> {
-        let mut out = Turns::default();
-        for line in complete_lines(path)? {
-            let Ok(v) = serde_json::from_slice::<Value>(&line) else {
-                out.warnings += 1;
-                continue;
-            };
-            // Compaction summaries and event copies of messages are not part of the transcript.
-            let (Some(it), at) = item(&v) else { continue };
-            match it.get("type").and_then(Value::as_str) {
-                Some("message") => {
-                    let content = it.get("content").cloned().unwrap_or(Value::Null);
-                    match it.get("role").and_then(Value::as_str) {
-                        Some("user") => {
-                            if let Some(p) = user_prompt(&content) {
-                                push_turn(
-                                    &mut out.turns,
-                                    Turn {
-                                        role: Role::User,
-                                        at,
-                                        text: p,
-                                    },
-                                );
-                            }
-                        }
-                        Some("assistant") => {
-                            let t = block_text(&content, &["output_text", "text"]);
+    fn turn_record(&self, line: &[u8]) -> Result<TurnRecord, BadRecord> {
+        let v: Value = serde_json::from_slice(line).map_err(|e| BadRecord(e.to_string()))?;
+        let mut out = TurnRecord::default();
+        // Compaction summaries and event copies of messages are not part of the transcript.
+        let (Some(it), at) = item(&v) else {
+            return Ok(out);
+        };
+        match it.get("type").and_then(Value::as_str) {
+            Some("message") => {
+                let content = it.get("content").cloned().unwrap_or(Value::Null);
+                match it.get("role").and_then(Value::as_str) {
+                    Some("user") => {
+                        if let Some(p) = user_prompt(&content) {
                             push_turn(
                                 &mut out.turns,
                                 Turn {
-                                    role: Role::Assistant,
+                                    role: Role::User,
                                     at,
-                                    text: t.trim().to_string(),
+                                    text: p,
                                 },
                             );
                         }
-                        _ => {}
                     }
+                    Some("assistant") => {
+                        let t = block_text(&content, &["output_text", "text"]);
+                        push_turn(
+                            &mut out.turns,
+                            Turn {
+                                role: Role::Assistant,
+                                at,
+                                text: t.trim().to_string(),
+                            },
+                        );
+                    }
+                    _ => {}
                 }
-                Some("function_call") | Some("custom_tool_call") | Some("local_shell_call") => {
-                    let name = it.get("name").and_then(Value::as_str).unwrap_or("shell");
-                    let input = it
-                        .get("arguments")
-                        .or_else(|| it.get("input"))
-                        .or_else(|| it.get("action"))
-                        .cloned()
-                        .unwrap_or(Value::Null);
-                    push_turn(
-                        &mut out.turns,
-                        Turn {
-                            role: Role::Tool,
-                            at,
-                            text: tool_line(name, &input),
-                        },
-                    );
-                }
-                _ => {}
             }
+            Some("function_call") | Some("custom_tool_call") | Some("local_shell_call") => {
+                let name = it.get("name").and_then(Value::as_str).unwrap_or("shell");
+                let input = it
+                    .get("arguments")
+                    .or_else(|| it.get("input"))
+                    .or_else(|| it.get("action"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                push_turn(
+                    &mut out.turns,
+                    Turn {
+                        role: Role::Tool,
+                        at,
+                        text: full_tool_line(name, &input),
+                    },
+                );
+            }
+            _ => {}
         }
         Ok(out)
     }

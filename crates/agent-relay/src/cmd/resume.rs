@@ -11,40 +11,10 @@ use std::{path::Path, process::ExitCode};
 
 pub(crate) fn run(ctx: &Context, reference: &str, print: bool) -> ExitCode {
     let refresh = ctx.refresh();
-    let (agent, id) = reference
-        .split_once(':')
-        .map_or((None, reference), |(agent, id)| (Some(agent), id));
-    let agent = match agent {
-        Some(name) => match name.parse::<AgentId>() {
-            Ok(agent) => Some(agent),
-            Err(_) => return not_found(ctx, reference),
-        },
-        None => None,
-    };
-    let matching = refresh.sessions.iter().filter(|s| {
-        !id.is_empty() && agent.is_none_or(|agent| s.agent == agent) && s.id.starts_with(id)
-    });
-    let has_exact = matching.clone().any(|session| session.id == id);
-    let mut matches = matching.filter(|session| !has_exact || session.id == id);
-    let Some(session) = matches.next() else {
-        return not_found(ctx, reference);
-    };
-    if matches.next().is_some() {
-        let message = ctx.lang.t_args(
-            "resume-ambiguous",
-            &[("reference", terminal_line(reference).into())],
-        );
-        return ctx.error(4, "ambiguous_ref", &message, false);
+    match ctx.resolve(&refresh.sessions, reference, None, false) {
+        Ok(session) => selected(ctx, session, print),
+        Err(status) => status,
     }
-    selected(ctx, session, print)
-}
-
-fn not_found(ctx: &Context, reference: &str) -> ExitCode {
-    let message = ctx.lang.t_args(
-        "resume-not-found",
-        &[("reference", terminal_line(reference).into())],
-    );
-    ctx.error(3, "ref_not_found", &message, false)
 }
 
 fn divergence(ctx: &Context) -> ExitCode {

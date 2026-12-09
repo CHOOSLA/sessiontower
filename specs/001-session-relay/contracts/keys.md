@@ -19,6 +19,7 @@ numbered answers, research R17). Typed printable characters always go to the fil
 | Ctrl+O | Open the picker to start a new session in the current folder | FR-006 |
 | Ctrl+D | Toggle all folders ↔ current folder only | FR-017 |
 | Ctrl+T | Show / hide the preview pane | Story 2 |
+| Alt+↑ / Alt+↓ | Move to older or newer turns in the preview, keeping the list selection | Story 2 |
 | Esc, Ctrl+C | Quit (Esc is ignored during the first 400 ms after launch) | Edge Cases |
 
 ## Picker (relay or new session)

@@ -126,6 +126,28 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                     ]
                 )
             );
+            if last_launch.preview_first_max_ms.is_some()
+                || last_launch.preview_cached_max_ms.is_some()
+            {
+                let ms = |value: Option<f64>| value.map_or("—".into(), |v| format!("{v:.2}"));
+                println!(
+                    "{}",
+                    ctx.lang.t_args(
+                        "doctor-preview",
+                        &[
+                            ("first", ms(last_launch.preview_first_max_ms).into()),
+                            (
+                                "bytes",
+                                last_launch
+                                    .preview_first_bytes
+                                    .map_or("—".into(), |v| v.to_string())
+                                    .into()
+                            ),
+                            ("cached", ms(last_launch.preview_cached_max_ms).into()),
+                        ]
+                    )
+                );
+            }
         }
     }
     let problems = !ctx.config.warnings.is_empty()

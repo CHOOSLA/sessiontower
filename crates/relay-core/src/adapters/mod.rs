@@ -9,7 +9,7 @@ pub mod agy;
 pub mod claude;
 pub mod codex;
 
-use crate::model::{AgentId, Session, Turn};
+use crate::model::{AgentId, Role, Session, Turn};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 /// Each user message kept for search is cut to this many characters (data-model
 /// `Session.user_texts`).
 pub const USER_TEXT_MAX: usize = 2000;
+pub(crate) const TOOL_LINE_MAX: usize = 200;
 
 /// A transcript file found under an agent home.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +93,13 @@ pub struct Turns {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BadRecord(pub String);
 
+/// Cleaned turns from one record, before cross-record de-duplication.
+#[derive(Default)]
+pub struct TurnRecord {
+    pub(crate) key: Option<String>,
+    pub(crate) turns: Vec<Turn>,
+}
+
 pub trait Adapter: Send + Sync {
     fn id(&self) -> AgentId;
 
@@ -111,8 +119,64 @@ pub trait Adapter: Send + Sync {
         default_finish(self.id(), found, st, side)
     }
 
+    fn turn_record(&self, line: &[u8]) -> Result<TurnRecord, BadRecord>;
+
     /// The cleaned turns of one transcript, in order, duplicates removed.
-    fn turns(&self, path: &Path) -> std::io::Result<Turns>;
+    fn turns(&self, path: &Path) -> std::io::Result<Turns> {
+        let mut out = Turns::default();
+        out.warnings = self.visit_turns(path, &mut |mut turn| {
+            if turn.role == Role::Tool
+                && let Some((end, _)) = turn.text.char_indices().nth(TOOL_LINE_MAX)
+            {
+                turn.text.truncate(end);
+            }
+            out.turns.push(turn);
+        })?;
+        Ok(out)
+    }
+
+    /// Stream cleaned turns in forward order without holding the entire transcript in memory.
+    fn visit_turns(&self, path: &Path, emit: &mut dyn FnMut(Turn)) -> std::io::Result<u32> {
+        let file = File::open(path)?;
+        let end = file.metadata()?.len();
+        let mut reader = BufReader::new(file.take(end));
+        let mut line = Vec::new();
+        let mut seen = HashSet::new();
+        let mut previous: Option<Turn> = None;
+        let mut warnings = 0;
+        loop {
+            line.clear();
+            if reader.read_until(b'\n', &mut line)? == 0 || !line.ends_with(b"\n") {
+                break;
+            }
+            let body = trim_eol(&line);
+            if body.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            let record = match self.turn_record(body) {
+                Ok(record) => record,
+                Err(_) => {
+                    warnings += 1;
+                    continue;
+                }
+            };
+            if record.key.is_some_and(|key| !seen.insert(key)) {
+                continue;
+            }
+            for turn in record.turns {
+                if !retain_turn(previous.as_ref(), &turn) {
+                    continue;
+                }
+                if let Some(prev) = previous.replace(turn) {
+                    emit(prev);
+                }
+            }
+        }
+        if let Some(prev) = previous {
+            emit(prev);
+        }
+        Ok(warnings)
+    }
 }
 
 /// Title, folder and sub-agent rules shared by every agent (data-model `Session`).
@@ -362,6 +426,14 @@ pub fn block_text(content: &serde_json::Value, kinds: &[&str]) -> String {
 
 /// One line for a tool call: `<tool>: <target>` (data-model `Transcript.turns`).
 pub fn tool_line(name: &str, input: &serde_json::Value) -> String {
+    full_tool_line(name, input)
+        .chars()
+        .take(TOOL_LINE_MAX)
+        .collect()
+}
+
+/// Keep the complete summary until consumers have masked it.
+pub(crate) fn full_tool_line(name: &str, input: &serde_json::Value) -> String {
     const KEYS: &[&str] = &[
         "command",
         "cmd",
@@ -403,25 +475,32 @@ pub fn tool_line(name: &str, input: &serde_json::Value) -> String {
         serde_json::Value::String(s) => Some(s.clone()),
         _ => None,
     };
-    let line = match target {
+    match target {
         Some(t) if !t.trim().is_empty() => format!("{name}: {}", crate::text::one_line(&t)),
         _ => name.to_string(),
-    };
-    line.chars().take(200).collect()
+    }
 }
 
 /// Drops a turn that repeats the previous one exactly (resumed or re-written records).
 pub fn push_turn(turns: &mut Vec<Turn>, turn: Turn) {
-    if turn.text.trim().is_empty() {
-        return;
+    if retain_turn(turns.last(), &turn) {
+        turns.push(turn);
     }
-    if turns
-        .last()
-        .is_some_and(|t| t.role == turn.role && t.text == turn.text)
-    {
-        return;
-    }
-    turns.push(turn);
+}
+
+fn retain_turn(previous: Option<&Turn>, turn: &Turn) -> bool {
+    !turn.text.trim().is_empty()
+        && previous
+            .is_none_or(|t| t.role != turn.role || !same_turn_text(turn.role, &t.text, &turn.text))
+}
+
+pub(crate) fn same_turn_text(role: Role, left: &str, right: &str) -> bool {
+    left == right
+        || (role == Role::Tool
+            && left
+                .chars()
+                .take(TOOL_LINE_MAX)
+                .eq(right.chars().take(TOOL_LINE_MAX)))
 }
 
 #[cfg(test)]

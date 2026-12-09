@@ -59,6 +59,9 @@ survey of comparable open-source projects (see end).
   brief brought repeat previews to the process-spawn floor (~90 ms). In-process removes the
   spawn, so repeats drop to ≪ 30 ms (SC-002). For first views, read the file **backwards** for
   the last N turns rather than parsing from the start.
+- **Claude replays**: when a selected tail uses UUIDs, look for earlier occurrences of those
+  UUIDs in the prefix. If the file reused a selected UUID, stream forward with the transcript
+  adapter's first-occurrence rule. The large benchmark includes distinct UUID-bearing turns.
 - **Measurement**: the TUI records the slowest cached-preview draw and the slowest animation
   frame of the run into the state directory at exit (`doctor` shows them; CI checks them on
   the generated corpus).

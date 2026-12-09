@@ -6,8 +6,8 @@
 //! (the original is never opened with SQLite, Constitution II), then `<home>/history.jsonl`.
 
 use super::{
-    Adapter, BadRecord, Found, ScanState, Side, Turns, complete_lines, found, parse_iso_ms,
-    push_turn, tool_line,
+    Adapter, BadRecord, Found, ScanState, Side, TurnRecord, found, full_tool_line, parse_iso_ms,
+    push_turn,
 };
 use crate::model::{AgentId, Role, Turn};
 use regex::Regex;
@@ -577,60 +577,55 @@ impl Adapter for Agy {
         side
     }
 
-    fn turns(&self, path: &Path) -> std::io::Result<Turns> {
-        let mut out = Turns::default();
-        for line in complete_lines(path)? {
-            let Ok(v) = serde_json::from_slice::<Value>(&line) else {
-                out.warnings += 1;
-                continue;
-            };
-            let at = time(&v);
-            match v.get("type").and_then(Value::as_str) {
-                Some("USER_INPUT") => {
-                    let text = clean_prompt(v.get("content").and_then(Value::as_str).unwrap_or(""));
-                    push_turn(
-                        &mut out.turns,
-                        Turn {
-                            role: Role::User,
-                            at,
-                            text,
-                        },
-                    );
-                }
-                Some("PLANNER_RESPONSE") => {
-                    let text = v
-                        .get("content")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim();
-                    push_turn(
-                        &mut out.turns,
-                        Turn {
-                            role: Role::Assistant,
-                            at,
-                            text: text.to_string(),
-                        },
-                    );
-                    for call in v
-                        .get("tool_calls")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                    {
-                        let name = call.get("name").and_then(Value::as_str).unwrap_or("tool");
-                        let args = call.get("args").cloned().unwrap_or(Value::Null);
-                        push_turn(
-                            &mut out.turns,
-                            Turn {
-                                role: Role::Tool,
-                                at,
-                                text: tool_line(name, &args),
-                            },
-                        );
-                    }
-                }
-                _ => {}
+    fn turn_record(&self, line: &[u8]) -> Result<TurnRecord, BadRecord> {
+        let v: Value = serde_json::from_slice(line).map_err(|e| BadRecord(e.to_string()))?;
+        let mut out = TurnRecord::default();
+        let at = time(&v);
+        match v.get("type").and_then(Value::as_str) {
+            Some("USER_INPUT") => {
+                let text = clean_prompt(v.get("content").and_then(Value::as_str).unwrap_or(""));
+                push_turn(
+                    &mut out.turns,
+                    Turn {
+                        role: Role::User,
+                        at,
+                        text,
+                    },
+                );
             }
+            Some("PLANNER_RESPONSE") => {
+                let text = v
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                push_turn(
+                    &mut out.turns,
+                    Turn {
+                        role: Role::Assistant,
+                        at,
+                        text: text.to_string(),
+                    },
+                );
+                for call in v
+                    .get("tool_calls")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    let name = call.get("name").and_then(Value::as_str).unwrap_or("tool");
+                    let args = call.get("args").cloned().unwrap_or(Value::Null);
+                    push_turn(
+                        &mut out.turns,
+                        Turn {
+                            role: Role::Tool,
+                            at,
+                            text: full_tool_line(name, &args),
+                        },
+                    );
+                }
+            }
+            _ => {}
         }
         Ok(out)
     }

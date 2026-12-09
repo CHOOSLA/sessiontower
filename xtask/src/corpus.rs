@@ -99,14 +99,18 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
 }
 
 fn append_padding(dest: &mut impl Write, mut missing: u64) -> std::io::Result<()> {
-    let prefix =
-        b"{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"";
     let suffix = b"\"}]}}\n";
-    let overhead = (prefix.len() + suffix.len()) as u64;
     let padding = [b'x'; 4096];
-    while missing > overhead {
+    for record in 0u64.. {
+        let prefix = format!(
+            r#"{{"type":"assistant","uuid":"cad40000-0000-4000-8000-{record:012x}","message":{{"content":[{{"type":"text","text":"{record} "#,
+        );
+        let overhead = (prefix.len() + suffix.len()) as u64;
+        if missing <= overhead {
+            break;
+        }
         let count = (missing - overhead).min(padding.len() as u64) as usize;
-        dest.write_all(prefix)?;
+        dest.write_all(prefix.as_bytes())?;
         dest.write_all(&padding[..count])?;
         dest.write_all(suffix)?;
         missing -= overhead + count as u64;

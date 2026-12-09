@@ -20,6 +20,7 @@ doctor-agent = { $agent } ({ $installed }) · { $sessions } sessions · { $warni
 doctor-warning = Configuration warning · { $detail }
 doctor-paths = Cache { $cache } · State { $state }
 doctor-launch = Last launch · first frame { $first } ms · refresh { $refresh } ms · idle RSS { $rss } MB
+doctor-preview = Last preview · first { $first } ms · transcript { $bytes } bytes · cached { $cached } ms
 
 tui-no-agents = No agents or sessions found. Run agent-relay doctor to check the configured locations.
 tui-no-sessions = No sessions to display.
@@ -29,7 +30,7 @@ tui-refresh-failed = The background refresh ended before returning the session l
 tui-all-folders = All folders
 tui-current-folder = Current folder · { $folder }
 tui-filter = Filter    { $query }
-tui-help = ↑/↓ Move · { $resume } Resume · { $folder } Folders · Esc Quit
+tui-help = ↑/↓ Move · { $resume } Resume · { $folder } Folders · { $preview } Preview · Esc Quit
 tui-skipped-records = Some records were skipped. Check agent-relay doctor and update agent-relay.
 tui-time-now = just now
 tui-time-minutes = { $count } min ago
@@ -40,3 +41,19 @@ bench-invalid = Invalid benchmark step · { $step }
 bench-with-command = The benchmark script must be used without a subcommand.
 bench-refresh-timeout = The benchmark timed out waiting for the session refresh.
 bench-cached-count = Expected { $expected } cached sessions before refresh and found { $actual }.
+brief-header =
+    { $agent } · { $title } · { $id }
+    { $cwd }
+    { $first } → { $last } · { $turns } user turns
+brief-unknown = —
+brief-user = User
+brief-assistant = Assistant
+brief-tool = Tool
+brief-io = Could not read the session preview. { $detail }
+brief-title = Preview
+brief-scroll-title = Preview · Alt+↑/↓ Turns
+brief-loading = Loading recent turns…
+brief-empty = No turns to preview.
+brief-unavailable = Session preview is unavailable.
+bench-preview-failed = The selected preview did not render.
+bench-preview-timeout = The benchmark timed out waiting for a preview.

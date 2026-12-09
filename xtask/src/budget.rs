@@ -22,9 +22,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     fs::write(&config_path, contents)?;
     let cold = path.join("cold.txt");
     let warm = path.join("warm.txt");
-    let actions = "filter corpus\nmove down\nwait refresh\nwait 5500\nquit\n";
-    fs::write(&cold, format!("open\n{actions}"))?;
-    fs::write(&warm, format!("open\nexpect-cached 1000\n{actions}"))?;
+    let actions = "filter corpus\nmove down\nwait 5500\nquit\n";
+    let large = "claude:c0470000-0000-4000-8000-000000000001";
+    let alternate = "codex:c0470000-0000-4000-8000-000000000002";
+    fs::write(&cold, format!("open\nkey ctrl-t\nwait refresh\n{actions}"))?;
+    fs::write(
+        &warm,
+        format!(
+            "open\nexpect-cached 1000\nkey ctrl-t\nwait refresh\nselect {large}\nkey ctrl-t\nwait preview\nselect {alternate}\nselect {large}\nwait preview\nkey ctrl-t\n{actions}"
+        ),
+    )?;
     let state = config::paths(
         &config::Env::from_process()
             .with_var("XDG_STATE_HOME", &path.join("state").to_string_lossy())
@@ -47,11 +54,29 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let rss = stats
         .rss_idle_mb
         .ok_or("benchmark did not record idle RSS")?;
+    let preview_first = stats
+        .preview_first_max_ms
+        .ok_or("benchmark did not record a first preview")?;
+    let preview_bytes = stats
+        .preview_first_bytes
+        .ok_or("benchmark did not record the first preview transcript size")?;
+    let preview_cached = stats
+        .preview_cached_max_ms
+        .ok_or("benchmark did not draw a cached preview")?;
     println!("Warm first frame: {first:.2} ms. Idle RSS: {rss:.2} MB.");
+    println!(
+        "First preview ({preview_bytes} bytes): {preview_first:.2} ms. Cached preview: {preview_cached:.2} ms."
+    );
+    if !(25_000_000..=26_214_400).contains(&preview_bytes) {
+        return Err("first preview did not measure the 25 MiB corpus transcript".into());
+    }
     if first > 50.0 || rss >= 30.0 {
         return Err(
             "warm first frame must be at most 50 ms and idle RSS must be below 30 MB".into(),
         );
+    }
+    if preview_first > 300.0 || preview_cached > 30.0 {
+        return Err("first preview must be at most 300 ms and cached preview at most 30 ms".into());
     }
     Ok(())
 }

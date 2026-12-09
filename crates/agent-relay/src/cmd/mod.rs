@@ -15,7 +15,9 @@ use relay_core::{
     config::{self, Config, Env},
     i18n::I18n,
     index::{Index, Refresh},
-    model::AgentSpec,
+    mask::Masker,
+    model::{AgentId, AgentSpec, Session},
+    text::terminal_line,
 };
 use std::process::ExitCode;
 use std::time::Instant;
@@ -66,6 +68,48 @@ impl Context {
         }
         ExitCode::from(status)
     }
+
+    fn resolve<'a>(
+        &self,
+        sessions: &'a [Session],
+        reference: &str,
+        mask: Option<&Masker>,
+        json: bool,
+    ) -> Result<&'a Session, ExitCode> {
+        let report = |status, code, key| {
+            let display = mask.map_or_else(
+                || std::borrow::Cow::Borrowed(reference),
+                |mask| mask.mask(reference).0,
+            );
+            let message = self
+                .lang
+                .t_args(key, &[("reference", terminal_line(&display).into())]);
+            self.error(status, code, &message, json)
+        };
+        let (agent, id) = match reference.split_once(':') {
+            Some((name, id)) => {
+                let agent = name
+                    .parse::<AgentId>()
+                    .map_err(|_| report(3, "ref_not_found", "resume-not-found"))?;
+                (Some(agent), id)
+            }
+            None => (None, reference),
+        };
+        let matching = sessions.iter().filter(|session| {
+            !id.is_empty()
+                && agent.is_none_or(|agent| session.agent == agent)
+                && session.id.starts_with(id)
+        });
+        let has_exact = matching.clone().any(|session| session.id == id);
+        let mut matches = matching.filter(|session| !has_exact || session.id == id);
+        let session = matches
+            .next()
+            .ok_or_else(|| report(3, "ref_not_found", "resume-not-found"))?;
+        if matches.next().is_some() {
+            return Err(report(4, "ambiguous_ref", "resume-ambiguous"));
+        }
+        Ok(session)
+    }
 }
 
 pub(crate) fn refresh_index(
@@ -103,7 +147,14 @@ pub fn run(cli: Cli, started: Instant) -> ExitCode {
             limit,
             json,
         }) => search::run(&context, &query, &agents, limit, json),
-        Some(Command::Show { .. }) => show::run(),
+        Some(Command::Show {
+            reference,
+            brief: true,
+            last,
+            json,
+            ..
+        }) => show::brief(&context, &reference, last, json),
+        Some(Command::Show { .. }) => not_implemented("show"),
         Some(Command::Resume { reference, print }) => resume::run(&context, &reference, print),
         Some(Command::Relay { .. }) => relay::run(),
         Some(Command::New { .. }) => new::run(),

@@ -97,6 +97,21 @@ pub fn terminal_line(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+pub fn timestamp(at: Option<i64>) -> Option<String> {
+    let at = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(at?) * 1_000_000).ok()?;
+    let (year, month, day) = at.to_calendar_date();
+    let (hour, minute, second, millis) = at.to_hms_milli();
+    let month = u8::from(month);
+    let fraction = if millis == 0 {
+        String::new()
+    } else {
+        format!(".{millis:03}")
+    };
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{fraction}Z"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

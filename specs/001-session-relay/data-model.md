@@ -127,7 +127,9 @@ re-derives those fields for the affected entries without re-parsing the transcri
 
 ## BriefCache (persisted)
 
-`cache_dir/brief/<hash(path,size,mtime,title)>.txt`, LRU-pruned to 50 MB.
+`cache_dir/brief/<hash(agent,path,size,mtime,title)>.txt` stores the default eight cleaned
+turns as JSON. The header and locale-specific rendering are generated from the current session.
+Writes and least-recently-used pruning to 50 MB are serialized by `brief/prune.lock`.
 
 ## Agent-specific title cache (persisted)
 

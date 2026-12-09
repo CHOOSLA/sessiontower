@@ -3,13 +3,12 @@
 //! `agent-*.jsonl` is a sub-agent too.
 
 use super::{
-    Adapter, BadRecord, Found, ScanState, Side, Turns, block_text, complete_lines, default_finish,
-    found_entry, parse_iso_ms, push_turn, tool_line,
+    Adapter, BadRecord, Found, ScanState, Side, TurnRecord, block_text, default_finish,
+    found_entry, full_tool_line, parse_iso_ms, push_turn,
 };
 use crate::model::{AgentId, Role, Session, Turn};
 use regex::Regex;
 use serde_json::Value;
-use std::collections::HashSet;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -209,72 +208,62 @@ impl Adapter for Claude {
         s
     }
 
-    fn turns(&self, path: &Path) -> std::io::Result<Turns> {
-        let mut out = Turns::default();
-        let mut seen: HashSet<String> = HashSet::new();
-        for line in complete_lines(path)? {
-            let Ok(v) = serde_json::from_slice::<Value>(&line) else {
-                out.warnings += 1;
-                continue;
-            };
-            // Resumed sessions repeat earlier records with the same uuid.
-            if let Some(u) = v.get("uuid").and_then(Value::as_str)
-                && !seen.insert(u.to_string())
-            {
-                continue;
-            }
-            let at = time(&v);
-            match v.get("type").and_then(Value::as_str) {
-                Some("user") => {
-                    if let Some(content) = user_message(&v)
-                        && let UserText::Prompt(p) = clean_prompt(&block_text(content, &["text"]))
-                    {
-                        push_turn(
-                            &mut out.turns,
-                            Turn {
-                                role: Role::User,
-                                at,
-                                text: p,
-                            },
-                        );
-                    }
+    fn turn_record(&self, line: &[u8]) -> Result<TurnRecord, BadRecord> {
+        let v: Value = serde_json::from_slice(line).map_err(|e| BadRecord(e.to_string()))?;
+        let mut out = TurnRecord {
+            key: v.get("uuid").and_then(Value::as_str).map(str::to_owned),
+            ..Default::default()
+        };
+        let at = time(&v);
+        match v.get("type").and_then(Value::as_str) {
+            Some("user") => {
+                if let Some(content) = user_message(&v)
+                    && let UserText::Prompt(p) = clean_prompt(&block_text(content, &["text"]))
+                {
+                    push_turn(
+                        &mut out.turns,
+                        Turn {
+                            role: Role::User,
+                            at,
+                            text: p,
+                        },
+                    );
                 }
-                Some("assistant") => {
-                    let Some(blocks) = v.pointer("/message/content").and_then(Value::as_array)
-                    else {
-                        continue;
-                    };
-                    for b in blocks {
-                        match b.get("type").and_then(Value::as_str) {
-                            Some("text") => {
-                                let text = b.get("text").and_then(Value::as_str).unwrap_or("");
-                                push_turn(
-                                    &mut out.turns,
-                                    Turn {
-                                        role: Role::Assistant,
-                                        at,
-                                        text: text.trim().to_string(),
-                                    },
-                                );
-                            }
-                            Some("tool_use") => {
-                                let name = b.get("name").and_then(Value::as_str).unwrap_or("tool");
-                                let input = b.get("input").cloned().unwrap_or(Value::Null);
-                                push_turn(
-                                    &mut out.turns,
-                                    Turn {
-                                        role: Role::Tool,
-                                        at,
-                                        text: tool_line(name, &input),
-                                    },
-                                );
-                            }
-                            _ => {}
+            }
+            Some("assistant") => {
+                let Some(blocks) = v.pointer("/message/content").and_then(Value::as_array) else {
+                    return Ok(out);
+                };
+                for b in blocks {
+                    match b.get("type").and_then(Value::as_str) {
+                        Some("text") => {
+                            let text = b.get("text").and_then(Value::as_str).unwrap_or("");
+                            push_turn(
+                                &mut out.turns,
+                                Turn {
+                                    role: Role::Assistant,
+                                    at,
+                                    text: text.trim().to_string(),
+                                },
+                            );
                         }
+                        Some("tool_use") => {
+                            let name = b.get("name").and_then(Value::as_str).unwrap_or("tool");
+                            let input = b.get("input").cloned().unwrap_or(Value::Null);
+                            push_turn(
+                                &mut out.turns,
+                                Turn {
+                                    role: Role::Tool,
+                                    at,
+                                    text: full_tool_line(name, &input),
+                                },
+                            );
+                        }
+                        _ => {}
                     }
                 }
-                _ => {}
             }
+            _ => {}
         }
         Ok(out)
     }

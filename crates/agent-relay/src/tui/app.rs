@@ -1,4 +1,4 @@
-use super::{list, memory};
+use super::{list, memory, preview::Preview};
 use crate::cmd::{Context, refresh_index};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::{Terminal, backend::Backend};
@@ -41,6 +41,7 @@ pub(super) struct App<'a> {
     pub scroll: usize,
     pub page: usize,
     pub has_warnings: bool,
+    preview: Preview,
     current_dir: PathBuf,
     anchor: Option<(AgentId, String)>,
     pending: Option<Receiver<(Refresh, f64, bool)>>,
@@ -67,6 +68,7 @@ impl<'a> App<'a> {
             scroll: 0,
             page: 1,
             has_warnings: false,
+            preview: Preview::new(ctx.config.ui.preview, &ctx.paths.cache),
             current_dir,
             anchor: None,
             pending: None,
@@ -105,9 +107,25 @@ impl<'a> App<'a> {
     }
 
     pub fn draw<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> io::Result<()> {
+        let started = Instant::now();
+        let mut drew_preview = false;
         terminal
-            .draw(|frame| list::render(frame, self))
+            .draw(|frame| {
+                let (list_area, preview_area) = self.preview.areas(frame.area());
+                let session = preview_area
+                    .and(self.rows.get(self.selected))
+                    .map(|row| &self.sessions[row.index]);
+                self.preview.select(session, &self.ctx.lang, started);
+                list::render(frame, self, list_area);
+                if let Some(area) = preview_area {
+                    self.preview.render(frame, area, &self.ctx.lang);
+                    drew_preview = true;
+                }
+            })
             .map_err(|error| io::Error::other(error.to_string()))?;
+        if drew_preview {
+            self.preview.record_draw(&mut self.stats);
+        }
         Ok(())
     }
 
@@ -140,6 +158,9 @@ impl<'a> App<'a> {
         {
             self.stats.rss_idle_mb = memory::rss_mb();
             self.sampled_idle = true;
+        }
+        if self.preview.poll() {
+            self.draw(terminal)?;
         }
         Ok(None)
     }
@@ -219,8 +240,15 @@ impl<'a> App<'a> {
                 self.filter_rows();
                 return (None, true);
             }
+            Some(Action::PreviewToggle) => {
+                self.preview.toggle();
+                return (None, true);
+            }
             Some(_) => return (None, false),
             None => {}
+        }
+        if mods == KeyModifiers::ALT && matches!(code, KeyCode::Up | KeyCode::Down) {
+            return (None, self.preview.scroll(code == KeyCode::Up));
         }
         if !mods.is_empty() {
             return (None, false);
@@ -261,6 +289,28 @@ impl<'a> App<'a> {
         self.anchor = self
             .selection()
             .map(|session| (session.agent, session.id.clone()));
+    }
+
+    pub fn select_reference(&mut self, reference: &str) -> bool {
+        let Some(index) = self
+            .rows
+            .iter()
+            .position(|row| self.sessions[row.index].reference() == reference)
+        else {
+            return false;
+        };
+        self.select(index);
+        self.last_input = Instant::now();
+        self.sampled_idle = false;
+        true
+    }
+
+    pub fn preview_waiting(&self) -> bool {
+        self.preview.waiting()
+    }
+
+    pub fn preview_ready(&self) -> bool {
+        self.preview.ready()
     }
 
     fn filter_rows(&mut self) {
@@ -371,5 +421,71 @@ mod tests {
             app.key(esc, start + Duration::from_millis(400)).0,
             Some(Outcome::Quit)
         );
+    }
+
+    #[test]
+    fn preview_renders_on_narrow_terminals_and_toggle_keeps_the_selection() {
+        use ratatui::backend::TestBackend;
+        let home = tempfile::tempdir().unwrap();
+        let env = Env::new(home.path(), Os::current());
+        let config = Config::default();
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config,
+            agents: Vec::new(),
+            lang: I18n::new("en"),
+        };
+        let path = home.path().join("session.jsonl");
+        let user = serde_json::json!({"type":"user","message":{"content":"distinct preview text"}});
+        let reply = serde_json::json!({
+            "type":"assistant", "message":{"content":[{
+                "type":"text", "text": format!("{} reply end", "many words ".repeat(100)),
+            }]}
+        });
+        std::fs::write(&path, format!("{user}\n{reply}\n")).unwrap();
+        let mut app = App::new(&ctx, Instant::now());
+        app.sessions
+            .push(Session::new(AgentId::Claude, "preview-id", path).unwrap());
+        app.filter_rows();
+        let mut terminal = Terminal::new(TestBackend::new(70, 24)).unwrap();
+        app.draw(&mut terminal).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.preview_waiting() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.tick(&mut terminal).unwrap();
+        }
+        let buffer = |terminal: &Terminal<TestBackend>| {
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+        };
+        assert!(buffer(&terminal).contains("distinct preview text"));
+        assert!(buffer(&terminal).contains("Assistant"));
+        assert!(buffer(&terminal).contains("reply end"));
+        app.key(
+            KeyEvent::new(KeyCode::Up, KeyModifiers::ALT),
+            Instant::now(),
+        );
+        app.draw(&mut terminal).unwrap();
+        assert!(buffer(&terminal).contains("distinct preview text"));
+        assert!(!buffer(&terminal).contains("reply end"));
+        app.key(
+            KeyEvent::new(KeyCode::Down, KeyModifiers::ALT),
+            Instant::now(),
+        );
+        let toggle = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+        app.key(toggle, Instant::now());
+        app.draw(&mut terminal).unwrap();
+        assert!(!buffer(&terminal).contains("distinct preview text"));
+        app.key(toggle, Instant::now());
+        app.draw(&mut terminal).unwrap();
+        assert!(buffer(&terminal).contains("distinct preview text"));
+        assert_eq!(app.selection().unwrap().id, "preview-id");
+        assert!(app.stats.preview_cached_max_ms.is_some());
     }
 }

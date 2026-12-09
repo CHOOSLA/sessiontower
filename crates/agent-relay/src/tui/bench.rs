@@ -57,7 +57,35 @@ pub(super) fn run(ctx: &Context, path: &Path, started: Instant) -> io::Result<Ou
             ("move", "down") => vec![key(KeyCode::Down)],
             ("key", "esc") => vec![key(KeyCode::Esc)],
             ("key", "ctrl-d") => vec![KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)],
+            ("key", "ctrl-t") => vec![KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL)],
             ("quit", "") => vec![KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)],
+            ("select", reference) => {
+                if !app.select_reference(reference) {
+                    return Err(invalid(ctx, line));
+                }
+                app.draw(&mut terminal)?;
+                continue;
+            }
+            ("wait", "preview") => {
+                let until = Instant::now() + Duration::from_secs(10);
+                while app.preview_waiting() {
+                    if Instant::now() >= until {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            ctx.lang.t("bench-preview-timeout"),
+                        ));
+                    }
+                    std::thread::sleep(TICK);
+                    if let Some(outcome) = app.tick(&mut terminal)? {
+                        app.save_stats();
+                        return Ok(outcome);
+                    }
+                }
+                if !app.preview_ready() {
+                    return Err(io::Error::other(ctx.lang.t("bench-preview-failed")));
+                }
+                continue;
+            }
             ("wait", "refresh") => {
                 let until = Instant::now() + Duration::from_secs(60);
                 while app.refreshing() {

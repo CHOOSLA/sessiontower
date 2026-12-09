@@ -5,13 +5,13 @@ use relay_core::{
     mask::{MASK, Masker},
     model::{AgentId, ListScope, Session},
     search::in_scope,
-    text::terminal_line,
+    text::{terminal_line, timestamp},
 };
 use serde::Serialize;
 use std::{path::PathBuf, process::ExitCode};
 
 #[derive(Serialize)]
-struct Row {
+pub(super) struct Row {
     agent: AgentId,
     id: String,
     title: String,
@@ -31,23 +31,8 @@ struct SearchRow {
     via_message: Option<String>,
 }
 
-fn timestamp(at: Option<i64>) -> Option<String> {
-    let at = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(at?) * 1_000_000).ok()?;
-    let (year, month, day) = at.to_calendar_date();
-    let (hour, minute, second, millis) = at.to_hms_milli();
-    let month = u8::from(month);
-    let fraction = if millis == 0 {
-        String::new()
-    } else {
-        format!(".{millis:03}")
-    };
-    Some(format!(
-        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{fraction}Z"
-    ))
-}
-
 impl Row {
-    fn new(session: &Session, mask: &Masker) -> Self {
+    pub(super) fn new(session: &Session, mask: &Masker) -> Self {
         Self {
             agent: session.agent,
             id: mask.mask_str(&session.id),

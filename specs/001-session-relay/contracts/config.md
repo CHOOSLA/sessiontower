@@ -16,7 +16,7 @@ preview = "right"        # right | bottom | hidden
 
 [launch]
 use_shell = true         # run agent through login shell (aliases/PATH)
-after_exit = "shell"     # shell | close (popup integrations pass --after-exit close)
+after_exit = "shell"     # shell | close (popup and shell-widget integrations pass --after-exit close)
 ignore_esc_ms = 400
 
 [agents.claude]
@@ -24,15 +24,18 @@ enabled = true
 color = "#b35c00"             # checked like palette colours: below 4.5:1 → default fg + doctor warning
 glyph = "C"
 resume = "claude --resume {id}"
-start = "claude -n {name} {prompt}"
-root = "~/.claude/projects"   # overrides env/default
+start = "claude -n {name} {prompt}"   # relay: start with the opening message
+new = "claude"                # new session, no message
+# root = "~/.claude"          # agent home; set only to override. Order: this key, then CLAUDE_CONFIG_DIR, then default
 
 [agents.codex]
 start = "codex {prompt}"
+resume = "codex resume {id}"
+# root = "~/.codex"           # set only to override. Order: this key, then CODEX_HOME, then default
 
 [agents.agy]
 art = "~/my-art/agy.frames"   # user-supplied frames file or .svg outline
-root = "~/.gemini/antigravity-cli"   # Antigravity has no location variable; this key is the only override
+# root = "~/.gemini/antigravity-cli"   # Antigravity has no location variable; this key is the only override
 
 [keys]                       # defaults and meanings: contracts/keys.md
 resume = "enter"
@@ -43,7 +46,6 @@ preview_toggle = "ctrl-t"
 clear_filter = "ctrl-u"
 
 [relay]
-page_chars = 20000           # transcript page size for `show --transcript`
 extra_secret_patterns = []   # extra regexes to mask, added to the built-in set (masking cannot be turned off)
 ```
 

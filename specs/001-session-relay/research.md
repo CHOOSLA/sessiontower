@@ -70,11 +70,11 @@ survey of comparable open-source projects (see end).
 Observed on the owner's machines (Windows/macOS/Linux) and encoded in `convo.py`; none of these
 formats is officially documented, hence fixtures (Constitution III).
 
-| Agent | Location (override) | Session file | Title source | Resume | Start with message |
+| Agent | Location under the agent home (home variable) | Session file | Title source | Resume | Start with message |
 |-------|---------------------|--------------|--------------|--------|--------------------|
-| Claude Code | `~/.claude/projects/<slug>/` (`CLAUDE_CONFIG_DIR`) | `<uuid>.jsonl`; `agent-*.jsonl` and `<id>/subagents/` are sub-agents | summary / first user prompt | `claude --resume <id>` | `claude -n <name> <prompt>` |
-| Codex CLI | `~/.codex/sessions/**/rollout-*.jsonl`, `archived_sessions/` (`CODEX_HOME`) | `rollout-<ts>-<uuid>.jsonl` | `session_index.jsonl` thread name / first prompt | `codex resume <id>` | `codex <prompt>` |
-| Antigravity CLI | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` (no location override exists; config `agents.agy.root`) | per-conversation dir | `annotations/<id>.pbtxt` `title:` (octal-escaped UTF-8) | `agy --conversation <id>` | `agy -i <prompt>` |
+| Claude Code | `<home>/projects/<slug>/`, home `~/.claude` (`CLAUDE_CONFIG_DIR`) | `<uuid>.jsonl`; `agent-*.jsonl` and `<id>/subagents/` are sub-agents | summary / first user prompt | `claude --resume <id>` | `claude -n <name> <prompt>` |
+| Codex CLI | `<home>/sessions/**/rollout-*.jsonl`, `<home>/archived_sessions/`, home `~/.codex` (`CODEX_HOME`) | `rollout-<ts>-<uuid>.jsonl` | `session_index.jsonl` thread name / first prompt | `codex resume <id>` | `codex <prompt>` |
+| Antigravity CLI | `<home>/brain/<id>/.system_generated/logs/transcript.jsonl`, home `~/.gemini/antigravity-cli` (no variable exists; config `agents.agy.root`) | per-conversation dir | `annotations/<id>.pbtxt` `title:` (octal-escaped UTF-8) | `agy --conversation <id>` | `agy -i <prompt>` |
 
 - **Antigravity facts checked on 2026-12-09 (agy 1.5.26, Windows)**: `agy --help` lists
   `--conversation <id>` (resume) and `-i`/`--prompt-interactive` (start with a prompt and stay
@@ -85,6 +85,10 @@ formats is officially documented, hence fixtures (Constitution III).
   location for conversations, so **phase 1 starts with a store-layout spike**: confirm which
   directory holds transcripts and titles on each OS and record a fixture per layout. Fallback
   if the layout differs by version: the adapter supports both layouts, chosen by what exists.
+- **Home resolution**: config `agents.<id>.root`, then the agent's own variable, then the
+  default (Constitution: environment overrides before defaults). Session stores and the skill
+  folder are derived from the resolved home, so a user who moved an agent with its variable
+  needs no extra configuration (quickstart 24).
 - **Rationale for the table**: these locations and commands come from the owner's prototype;
   none is officially documented, which is why fixtures and the drift job exist
   (Constitution III, R12).
@@ -105,7 +109,7 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Duplicates**: the same id can appear more than once on one machine (e.g. a Claude session
   resumed from another folder, or the relocated copy above). If every file is a byte prefix of
   the longest one, the longest is the session and the others are earlier snapshots. If two
-  files have diverged, the session is still listed once (most recently active file, used for
+  files have diverged, the session is still listed once (most recently active file, as the spec's edge case says, used for
   preview and relay, which are read-only) with a "diverged copies" marker, and resume is
   refused with the reason. Checking prefixes reads only the shorter file's length from each
   and runs only when an id has more than one file.
@@ -125,18 +129,20 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Decision** (spec Clarifications Q1): Start the target agent's CLI with a short opening
   message (contract: [cli.md](contracts/cli.md#relay-opening-message-text-contract)) that
   names the source agent, short id, title and folder, and asks the agent to run
-  `<abs-path-to-agent-relay> show <agent>:<id> --transcript`, read every page, state briefly
+  `<bin> show <agent>:<id> --transcript`, read every page, state briefly
   what it understood, and continue. The receiving agent does the summarising.
 - **Load command details**:
-  - The binary is referenced by its absolute path with forward slashes (`C:/…/agent-relay.exe`
-    on Windows), so it runs from the agent's shell (bash, PowerShell, cmd) even when the
-    agent's PATH differs from the user's.
+  - `<bin>` is the bare name `agent-relay` when that name on the PATH given to the agent is this
+    binary; otherwise the absolute path with forward slashes (`C:/…/agent-relay.exe` on
+    Windows), double-quoted when it contains a space, with a note that PowerShell needs `&`
+    before a quoted path; a path with characters quotes cannot protect is refused. Which
+    shell's PATH is checked, the exact characters and the exit code: CLI contract.
   - `--transcript` prints the cleaned transcript (FR-016): user and assistant messages in order;
     Claude compaction summaries (`isCompactSummary`), Codex compacted-history items, duplicate
     records and sub-agent transcripts removed; tool calls reduced to one line each; secrets in
     known formats masked (FR-018, R15).
-  - Output is paged at ≤ 20,000 characters. Each page ends with `page i/n` and the exact
-    command for the next page. Reason: agents cap command output (Claude Code's default is
+  - Output is paged at ≤ 20,000 characters. Each page except the last ends with `page i/n` and
+    the exact command for the next page; the last ends with the end marker. Reason: agents cap command output (Claude Code's default is
     about 30,000 characters); in the 2026-12-09 test Claude worked around a 44,727-character
     transcript by redirecting it to a file and reading that, which other agents may not do.
   - The opening message is at most 1,200 characters, well inside the Windows command-line
@@ -209,15 +215,17 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Decision**: Optional. One `SKILL.md` (Agent Skills format) that calls the CLI's `--json`
   commands so an agent can find past sessions on request ("the Codex session about login").
   Relay does not depend on it. `agent-relay skill install` copies it into each detected agent's
-  user skill folder — observed: `~/.claude/skills/`, `~/.codex/skills/`,
-  `~/.gemini/config/skills/` — as `agent-relay/` with a marker file recording the hash of each
+  user skill folder, derived from the resolved agent home: `<claude home>/skills/`,
+  `<codex home>/skills/`, and for Antigravity the skill folder confirmed by the phase-1 store
+  spike (the prototype used `~/.gemini/config/skills/`, which recent versions may have moved
+  under the Antigravity home) — as `agent-relay/` with a marker file recording the hash of each
   file written. It writes only into an absent folder, or upgrades a folder whose marker
   matches and whose files are unchanged; anything else is left untouched and reported. MCP
   server (`agent-relay mcp`, stdio) is a follow-up after v1 exposing the same commands.
 - **Rationale**: Constitution VI — agents and the TUI must see the same parser output. The
   owner's current setup keeps a separate Python parser for the skill; this design removes it.
   The marker rule lets upgrades work without ever overwriting a user's own or edited files
-  (recorded in plan Complexity Tracking, Constitution II).
+  (Constitution II: not an agent transcript, index or settings file).
 - **Alternatives considered**: a `--force` overwrite (can destroy a user's edits); asking users
   to copy the file by hand (error-prone, defeats `doctor`'s version check).
 
@@ -250,7 +258,8 @@ formats is officially documented, hence fixtures (Constitution III).
   project folders, Codex `session_index.jsonl`, Antigravity `annotations/*.pbtxt` and
   per-conversation directories) — produced by an `xtask anonymize` command (replaces text
   with same-length lorem, keeps structure, ids and timestamps). Adapters are pointed at a
-  fixture root through their location override. Snapshot the parsed `Session`/`Turn` output
+  fixture root through `agents.<id>.root`; one fixture run per agent that has a variable uses the
+  variable instead (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Snapshot the parsed `Session`/`Turn` output
   with `insta`. A scheduled CI job installs the latest agent CLIs and runs a smoke
   conversation where possible, to catch format changes early (SC-006).
 - **Alternatives considered**: synthetic hand-written transcripts only (miss real-world
@@ -355,8 +364,12 @@ formats is officially documented, hence fixtures (Constitution III).
     directory and the first frame uses it. On every launch the OSC 11 query is then sent once
     in the background after the first frame; if the answer differs (the user changed theme),
     the palette is recomputed and the screen redrawn in place, and the remembered value
-    updated (Constitution IV allows stale data first if replaced in place). With nothing
-    remembered, the first frame uses no palette colours until the answer arrives.
+    updated (Constitution IV allows stale data first if replaced in place). If no answer
+    arrives within the timeout and `COLORFGBG` is not set, the background is unknown for this
+    launch: the screen is redrawn in place with no palette colours and the remembered value
+    for that key is removed, so a terminal that shares the key with another cannot keep
+    inheriting its palette. With nothing remembered, the first frame uses no palette colours
+    until the answer arrives.
   - **`NO_COLOR`** (no-color.org): when set and non-empty, no colour is emitted; bold, reverse
     and markers carry the meaning.
   - **Screen-reader mode** (`--screen-reader` or `ui.screen_reader = true`): a separate plain

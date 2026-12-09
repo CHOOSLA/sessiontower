@@ -1,7 +1,9 @@
 # Key Contract (TUI)
 
-Default keys of the full-screen interface. Every binding can be changed under `[keys]` in
-config ([config.md](config.md)); the screen-reader mode does not use these keys (it reads
+Default keys of the full-screen interface. The six actions listed under `[keys]` in config
+([config.md](config.md)) can be rebound; movement keys, Esc, Ctrl+C and the picker's number
+keys are fixed. A rebinding to a printable character without Ctrl or Alt is ignored with a
+`doctor` warning, because typed characters belong to the filter; the screen-reader mode does not use these keys (it reads
 numbered answers, research R17). Typed printable characters always go to the filter.
 
 ## List

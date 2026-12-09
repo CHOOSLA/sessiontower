@@ -5,9 +5,9 @@ All entities are in-memory structures in `relay-core`. Persisted files, and noth
 | Where | What | Constitution |
 |-------|------|--------------|
 | cache dir | `IndexEntry`, `BriefCache`, Antigravity title cache — derived only from agent stores | V |
-| state dir | `TerminalTheme`, `LaunchStats` — small records that are not agent data and contain no transcript text | V does not cover non-cache files; listed in Complexity Tracking for transparency |
+| state dir | `TerminalTheme`, `LaunchStats` — small records that are not agent data and contain no transcript text | V covers caches only; these are not caches |
 | config dir | `config.toml`, written only by the user | — |
-| agent stores | Claude relocation copy when a session's recorded folder is gone (R5); optional skill folder on `skill install` (R9) | II, Complexity Tracking |
+| agent stores | Claude relocation copy when a session's recorded folder is gone (R5); optional skill folder on `skill install` (R9) | II (the copy is its MAY clause; the skill folder is not an agent file) |
 
 Cache dir = `$XDG_CACHE_HOME/agent-relay` (macOS `~/Library/Caches/agent-relay`, Windows
 `%LOCALAPPDATA%\agent-relay\cache`). State dir = `$XDG_STATE_HOME/agent-relay` (default
@@ -25,10 +25,11 @@ new variants with an adapter.
 |-------|------|-------|
 | id | AgentId | |
 | display_name | string | "Claude Code", "Codex", "Antigravity" |
-| root | path | resolved from env override, then default (research R5) |
+| home | path | the agent's home: config `agents.<id>.root`, else its environment variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`; Antigravity has none), else the default (`~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`). Session stores and the skill folder are found relative to it (research R5, R9) |
 | installed | bool | executable found on PATH (or configured command resolves) |
 | resume_cmd | template | e.g. `claude --resume {id}`; config-overridable |
-| start_cmd | template | e.g. `codex {prompt}`; `{name}` optional; config-overridable |
+| start_cmd | template | start with the relay opening message, e.g. `codex {prompt}`; `{name}` = "relay: <title>" for agents that accept a session name (Claude `-n`), with the title masked and cut to 100 characters, the same rules as the opening message (FR-018); config-overridable |
+| new_cmd | template | start a new session with no message, e.g. `codex`; config-overridable (FR-006) |
 | color | RGB | config-overridable |
 | glyph | string (1 cell) | config-overridable; also feeds the card art |
 | skill_installed | bool | optional companion skill folder present (reported by `doctor`; relay does not depend on it) |
@@ -47,7 +48,7 @@ new variants with an adapter.
 | transcript | path | the file chosen after de-duplication: the longest when the others are byte prefixes of it, else the most recently active; after a relocated resume this is the relocated copy (research R5) |
 | diverged | bool | true when this id has files that are not prefixes of one another; resume is refused (research R5) |
 | is_subagent | bool | hidden from list when true |
-| parse_warnings | u32 | unknown/invalid records skipped |
+| warnings | u32 | unknown/invalid records skipped (`warnings` in JSON) |
 
 Identity across refreshes: `(agent, id)`. The list keeps the selection on this key.
 
@@ -74,7 +75,7 @@ Identity across refreshes: `(agent, id)`. The list keeps the selection on this k
 | session | Session | header source |
 | turns | Vec<Turn> | user + assistant in order, tool calls as one line each (`<tool>: <target>`); compaction summaries, duplicate records and sub-agent transcripts removed (FR-016) |
 | masked | u32 | number of `[secret masked]` replacements (shown in the page-1 header) |
-| pages | Vec<string> | rendered markdown, secret-masked (FR-018), split at turn boundaries, each ≤ 20,000 chars (a single longer turn is split inside); every page ends with `page i/n` and the next-page command |
+| pages | Vec<string> | rendered markdown, secret-masked (FR-018), split at turn boundaries, each ≤ 20,000 chars (a single longer turn is split inside); every page but the last ends with `page i/n` and the next-page command; the last ends with the end marker (contracts/cli.md) |
 
 Deterministic: same transcript file and same patterns → same pages (fixture-testable).
 The same masker applies to every machine-readable output and the opening message (FR-018).
@@ -103,7 +104,7 @@ may match different messages (FR-003, research R13, R14).
 | source | (AgentId, id) | |
 | target | AgentId | may equal source.agent → new session of same agent |
 | cwd | path | source.cwd if it exists, else home (user is told) |
-| load_command | string | `<abs path of this binary, forward slashes> show <agent>:<id> --transcript` |
+| load_command | string | `<bin> show <agent>:<id> --transcript`; `<bin>` per the CLI contract (bare name if on the agent's PATH, else quoted absolute path) |
 | opening_message | string | fixed template + source identity (masked title) + load_command; ≤ 1,200 chars; no transcript body |
 | command | string | target.start_cmd rendered with shell-quoted `{prompt}` / `{name}` |
 
@@ -129,13 +130,14 @@ lazily; entries for deleted files dropped.
 
 `state_dir/terminal-theme.toml` — key `(TERM_PROGRAM, TERM, COLORFGBG)` → { background RGB or
 `light`/`dark`, detected_at }. Read before the first frame; re-checked by one OSC 11 query
-after the first frame on every launch and updated when the answer differs (research R17).
+after the first frame on every launch, updated when the answer differs, and removed when the
+terminal does not answer and sets no `COLORFGBG` (research R17).
 Deleting it only means the first frame of the next launch uses no palette colours.
 
 ## LaunchStats (persisted, state dir)
 
 `state_dir/last-launch.json` — { first_frame_ms, refresh_ms, preview_cached_max_ms,
-preview_first_max_ms (with the size of that transcript), animation_frame_max_ms, rss_idle_mb
+preview_first_max_ms, preview_first_bytes (size of that transcript), animation_frame_max_ms, rss_idle_mb
 (sampled after 5 s without input), at }. Overwritten at each TUI exit; read by `doctor` and the
 CI budget check (Constitution IV, SC-002, SC-005).
 

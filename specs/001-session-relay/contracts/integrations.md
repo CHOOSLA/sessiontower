@@ -2,7 +2,10 @@
 
 An integration is a snippet that, on a key press, runs `agent-relay` with the current working
 directory in a fresh tab, pane or popup. Snippets never contain logic beyond that;
-`agent-relay integrate <target>` prints the current version.
+`agent-relay integrate <target>` prints the current version. Snippets for terminals that
+are started from a desktop GUI (WezTerm, kitty, Windows Terminal) call the binary by the
+absolute path `integrate` finds at the time it runs, because such terminals may not see the
+shell's PATH (e.g. Homebrew's folder on macOS); the others call `agent-relay`.
 
 What stays open afterwards follows `launch.after_exit` (research R7):
 
@@ -14,15 +17,18 @@ What stays open afterwards follows `launch.after_exit` (research R7):
 - Shell key widgets: the widget runs `agent-relay --after-exit close` in the current shell;
   when the agent exits, the user is back at that same prompt (no nested shell).
 
+`<abs path>` is the binary's absolute path, filled in by `integrate` when it prints the snippet.
+
 | Target | Mechanism | Default key |
 |--------|-----------|-------------|
-| WezTerm | `wezterm.action.SpawnCommandInNewTab { args = {'agent-relay'}, cwd = pane cwd }` | Leader+Shift+N |
+| WezTerm | `wezterm.action.SpawnCommandInNewTab { args = {'<abs path>'}, cwd = pane cwd }` | Leader+Shift+N |
 | tmux ≥ 3.2 | `bind-key R display-popup -E -w 90% -h 90% -d '#{pane_current_path}' agent-relay --after-exit close` | prefix R |
 | Zellij | keybind `Run "agent-relay" "--after-exit" "close" { floating true; close_on_exit true }` | Alt+R |
-| kitty | `map ctrl+shift+r launch --type=tab --cwd=current agent-relay` | Ctrl+Shift+R |
-| Windows Terminal | action `wt -w 0 nt -d . agent-relay` bound in settings.json | Ctrl+Shift+R |
+| kitty | `map ctrl+shift+r launch --type=tab --cwd=current <abs path>` | Ctrl+Shift+R |
+| Windows Terminal | action `wt -w 0 nt -d . <abs path>` bound in settings.json | Ctrl+Shift+R |
 | zsh / bash / fish / PowerShell | key widget that runs `agent-relay --after-exit close` in the current prompt | Ctrl+X R |
 
 Contract checks (CI smoke test): each snippet parses in its host format where a linter exists,
-and the command it runs is exactly `agent-relay` (plus cwd and, for popups and shell widgets,
-`--after-exit close`), so upgrading the binary never requires editing user config.
+and the command it runs is exactly `agent-relay` or its absolute path (plus cwd and, for popups
+and shell widgets, `--after-exit close`), so upgrading the binary in place never requires
+editing user config.

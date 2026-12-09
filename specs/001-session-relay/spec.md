@@ -75,6 +75,10 @@ resume, or relay it to a different agent**.
   which file is the session? → A: The copy, when it begins with the original's full content
   and only adds to it; later resumes use it directly. When the two files differ before the end
   of the shorter one, neither is assumed to be the session: resume is refused with the reason.
+- Q: The terminal's background is only known after asking it at each launch; what colours does
+  the first screen use before the answer arrives? → A: The colours chosen for the background
+  known from the previous launch. When the answer arrives and differs, the screen is redrawn
+  in place with colours for the new background.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -231,7 +235,8 @@ topic; confirm it is found and its transcript is read.
   counted; sessions still list; a one-line notice suggests updating the tool.
 - A transcript file is being written while read: the partial last line is ignored, no crash.
 - The same session id appears in two places on this machine (e.g. Claude Code resumed it from
-  another folder): one entry is shown, using the most complete copy.
+  another folder): one entry is shown, using the most complete copy; when the copies have
+  diverged, the most recently active one is shown with a mark, and resume is refused.
 - The session's recorded folder no longer exists and the agent can only resume sessions recorded
   under the current folder (Claude Code): the tool places a copy where the agent looks and
   says so (Constitution II). From then on the agent continues in that copy, so it becomes the
@@ -320,8 +325,10 @@ topic; confirm it is found and its transcript is read.
 - **FR-021**: Colour MUST never be the only way information is shown: every agent is also
   identified by its name or glyph as text, and selection is shown by more than colour. The tool
   MUST honour `NO_COLOR`. Any colour it applies to text MUST have at least 4.5:1 contrast
-  against the terminal's background as detected at that launch, or as declared by the user in
-  config; when the background is neither detected nor declared, the tool MUST use only the
+  against the terminal's background as declared by the user in config, or else as detected.
+  The first screen MAY use the background detected at the previous launch; once the current
+  background is detected, the screen MUST be redrawn in place with colours that meet the ratio
+  against it. When the background is neither declared nor known, the tool MUST use only the
   terminal's own default colours plus bold and reverse video.
 - **FR-022**: A screen-reader mode MUST offer the whole flow (filter, choose, resume, relay,
   choose target) as plain line-by-line output with numbered choices, without screen redraws,

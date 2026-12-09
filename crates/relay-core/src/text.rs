@@ -1,1 +1,133 @@
-//! Display-width helpers (FR-020).
+//! Display-width helpers (FR-020, research R16). Every cell computation goes through here so
+//! wide characters (Korean, CJK, emoji) never break the layout.
+
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+const ELLIPSIS: &str = "…";
+
+/// Terminal cells taken by `s`.
+pub fn width(s: &str) -> usize {
+    UnicodeWidthStr::width(s)
+}
+
+/// Cuts `s` to at most `max` cells on grapheme boundaries, ending with `…` when something was
+/// cut and the ellipsis still fits.
+pub fn truncate(s: &str, max: usize) -> String {
+    if width(s) <= max {
+        return s.to_string();
+    }
+    let ell = width(ELLIPSIS);
+    let budget = if max >= ell { max - ell } else { max };
+    let mut out = String::new();
+    let mut used = 0;
+    for g in s.graphemes(true) {
+        let w = width(g);
+        if used + w > budget {
+            break;
+        }
+        out.push_str(g);
+        used += w;
+    }
+    if max >= ell {
+        out.push_str(ELLIPSIS);
+    }
+    out
+}
+
+/// Keeps the start and the end of `s` (useful for paths), joined by `…`, within `max` cells.
+pub fn truncate_middle(s: &str, max: usize) -> String {
+    if width(s) <= max {
+        return s.to_string();
+    }
+    let ell = width(ELLIPSIS);
+    if max <= ell {
+        return truncate(s, max);
+    }
+    let budget = max - ell;
+    let tail_budget = budget / 2 + budget % 2;
+    let head_budget = budget - tail_budget;
+    let graphemes: Vec<&str> = s.graphemes(true).collect();
+
+    let mut head = String::new();
+    let mut used = 0;
+    for g in &graphemes {
+        let w = width(g);
+        if used + w > head_budget {
+            break;
+        }
+        head.push_str(g);
+        used += w;
+    }
+    let mut tail: Vec<&str> = Vec::new();
+    let mut used = 0;
+    for g in graphemes.iter().rev() {
+        let w = width(g);
+        if used + w > tail_budget {
+            break;
+        }
+        tail.push(g);
+        used += w;
+    }
+    tail.reverse();
+    format!("{head}{ELLIPSIS}{}", tail.concat())
+}
+
+/// Pads `s` with spaces to exactly `cells` cells, truncating first when needed.
+pub fn fit(s: &str, cells: usize) -> String {
+    let t = truncate(s, cells);
+    let pad = cells.saturating_sub(width(&t));
+    format!("{t}{}", " ".repeat(pad))
+}
+
+/// Collapses all whitespace runs (incl. newlines) into single spaces.
+pub fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn widths_count_wide_characters_as_two() {
+        assert_eq!(width("abc"), 3);
+        assert_eq!(width("한글"), 4);
+    }
+
+    #[test]
+    fn truncate_never_splits_a_wide_character() {
+        assert_eq!(truncate("한글입니다", 5), "한글…");
+        assert_eq!(width(&truncate("한글입니다", 6)), 5);
+        assert_eq!(truncate("short", 10), "short");
+        assert_eq!(truncate("abcdef", 0), "");
+    }
+
+    #[test]
+    fn truncate_keeps_grapheme_clusters_whole() {
+        let family = "👨‍👩‍👧";
+        let s = format!("{family}{family}{family}");
+        let t = truncate(&s, 5);
+        assert!(t.ends_with('…'));
+        assert!(t.trim_end_matches('…').graphemes(true).all(|g| g == family));
+    }
+
+    #[test]
+    fn middle_truncation_keeps_both_ends() {
+        let t = truncate_middle("/home/user/projects/agent-relay", 16);
+        assert!(t.starts_with("/home/"));
+        assert!(t.ends_with("relay"));
+        assert!(width(&t) <= 16);
+    }
+
+    #[test]
+    fn fit_pads_to_exact_cells() {
+        assert_eq!(width(&fit("한글", 7)), 7);
+        assert_eq!(width(&fit("한글입니다요", 7)), 7);
+    }
+
+    #[test]
+    fn one_line_flattens() {
+        assert_eq!(one_line(" a\n b\t c "), "a b c");
+    }
+}

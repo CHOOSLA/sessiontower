@@ -1,0 +1,181 @@
+---
+source: crates/relay-core/tests/adapters.rs
+expression: snapshots
+---
+- session:
+    agent: claude
+    cwd: /work/project-1
+    diverged: false
+    first_at: 1779303783374
+    id: f1c70000-0000-4000-8000-0a5327ca2e8f
+    is_subagent: false
+    last_at: 1779303790112
+    title: pebble lumen umber lumen nectar river
+    transcript: projects/C--work-project-13/f1c70000-0000-4000-8000-0a5327ca2e8f.jsonl
+    user_texts:
+      - nectar juniper nectar pebble quartz maple pebble yarrow quartz xenon river kelp harbor orbit juniper umber iris harbor
+    user_turns: 1
+    warnings: 0
+  turns:
+    - at: 1779303783374
+      role: user
+      text: nectar juniper nectar pebble quartz maple pebble yarrow quartz xenon river kelp harbor orbit juniper umber iris harbor
+    - at: 1779303790112
+      role: assistant
+      text: maple kelp tundra harbor lumen lumen umber maple umber tundra lumen yarrow kelp harbor iris
+- session:
+    agent: claude
+    cwd: "C:/work/project-44"
+    diverged: false
+    first_at: 1787105073020
+    id: agent-1771a5959a672db3
+    is_subagent: true
+    last_at: 1787105078153
+    title: (untitled)
+    transcript: projects/C--work-project-151/agent-1771a5959a672db3.jsonl
+    user_texts: []
+    user_turns: 0
+    warnings: 0
+  turns:
+    - at: 1787105073020
+      role: assistant
+      text: maple lumen kelp quartz tundra maple xenon river tundra kelp nectar umber
+    - at: 1787105074333
+      role: tool
+      text: "Bash: river orbit kelp alpha | umber alpha juniper \"---\"; orbit"
+    - at: 1787105078153
+      role: assistant
+      text: pebble juniper harbor lumen harbor delta violet tundra pebble nectar umber
+    - at: 1787105079276
+      role: tool
+      text: "Bash: quartz lumen juniper harbor river maple maple violet harbor iris kelp violet nectar xenon orbit kelp maple maple lumen lumen kelp iris delta kelp pebble delta | umber kelp"
+    - at: 1787105085561
+      role: tool
+      text: "Bash: kelp harbor maple harbor lumen kelp iris delta kelp pebble juniper \"=== harbor tundra ===\"; quartz alpha juniper quartz cedar lumen nectar lumen kelp pebble orbit juniper umber umber : \"; river "
+- session:
+    agent: claude
+    cwd: /work/project-1
+    diverged: false
+    first_at: 1779303783374
+    id: f1c70000-0000-4000-8000-0a5327ca2e8f
+    is_subagent: false
+    last_at: 1779303795077
+    title: pebble lumen umber lumen nectar river
+    transcript: projects/C--work-project-151/f1c70000-0000-4000-8000-0a5327ca2e8f.jsonl
+    user_texts:
+      - nectar juniper nectar pebble quartz maple pebble yarrow quartz xenon river kelp harbor orbit juniper umber iris harbor
+    user_turns: 1
+    warnings: 0
+  turns:
+    - at: 1779303783374
+      role: user
+      text: nectar juniper nectar pebble quartz maple pebble yarrow quartz xenon river kelp harbor orbit juniper umber iris harbor
+    - at: 1779303790112
+      role: assistant
+      text: maple kelp tundra harbor lumen lumen umber maple umber tundra lumen yarrow kelp harbor iris
+    - at: 1779303791091
+      role: tool
+      text: "Bash: orbit /work/project-1 && orbit /work/project-7 umber || juniper umber harbor umber"
+    - at: 1779303795077
+      role: assistant
+      text: "tundra maple cedar kelp tundra harbor orbit lumen umber umber kelp kelp tundra river\n\n- kelp harbor quartz violet xenon orbit nectar\n- yarrow maple yarrow river kelp\n- maple violet harbor xenon river delta\n\nxenon umber kelp delta juniper pebble"
+- session:
+    agent: claude
+    cwd: /work/project-1
+    diverged: false
+    first_at: 1780585862725
+    id: f1c7000a-0000-4000-8000-28033cef4e4b
+    is_subagent: false
+    last_at: 1780585862725
+    title: iris maple river harbor xenon river pebble
+    transcript: projects/C--work-project-151/f1c7000a-0000-4000-8000-28033cef4e4b.jsonl
+    user_texts:
+      - "yarrow quartz river cedar harbor lumen delta nectar \n\nkelp harbor river violet ?\n\nkelp yarrow yarrow lumen iris delta"
+    user_turns: 1
+    warnings: 0
+  turns:
+    - at: 1780585862725
+      role: user
+      text: "yarrow quartz river cedar harbor lumen delta nectar \n\nkelp harbor river violet ?\n\nkelp yarrow yarrow lumen iris delta"
+- session:
+    agent: claude
+    cwd: "C:/work/project-44"
+    diverged: false
+    first_at: 1787105073020
+    id: agent-1771a5959a672db3
+    is_subagent: true
+    last_at: 1787105078153
+    title: (untitled)
+    transcript: projects/C--work-project-151/f1c7002c-0000-4000-8000-18744af2f23d/subagents/agent-1771a5959a672db3.jsonl
+    user_texts: []
+    user_turns: 0
+    warnings: 0
+  turns:
+    - at: 1787105073020
+      role: assistant
+      text: maple lumen kelp quartz tundra maple xenon river tundra kelp nectar umber
+    - at: 1787105074333
+      role: tool
+      text: "Bash: river orbit kelp alpha | umber alpha juniper \"---\"; orbit"
+    - at: 1787105078153
+      role: assistant
+      text: pebble juniper harbor lumen harbor delta violet tundra pebble nectar umber
+    - at: 1787105079276
+      role: tool
+      text: "Bash: quartz lumen juniper harbor river maple maple violet harbor iris kelp violet nectar xenon orbit kelp maple maple lumen lumen kelp iris delta kelp pebble delta | umber kelp"
+    - at: 1787105085561
+      role: tool
+      text: "Bash: kelp harbor maple harbor lumen kelp iris delta kelp pebble juniper \"=== harbor tundra ===\"; quartz alpha juniper quartz cedar lumen nectar lumen kelp pebble orbit juniper umber umber : \"; river "
+- session:
+    agent: claude
+    cwd: "C:/work/project-44"
+    diverged: false
+    first_at: 1787105071352
+    id: f1c7002c-0000-4000-8000-18744af2f23d
+    is_subagent: false
+    last_at: 1787121874916
+    title: /work/project-46
+    transcript: projects/C--work-project-151/f1c7002c-0000-4000-8000-18744af2f23d.jsonl
+    user_texts:
+      - /work/project-46
+      - tundra river kelp maple
+    user_turns: 2
+    warnings: 0
+  turns:
+    - at: 1787105071352
+      role: user
+      text: /work/project-46
+    - at: 1787121871731
+      role: assistant
+      text: quartz quartz kelp
+    - at: 1787121874912
+      role: assistant
+      text: "maple iris lumen lumen kelp harbor umber kelp lumen — tundra pebble tundra quartz river tundra juniper maple iris xenon violet alpha xenon xenon maple kelp maple river\n\njuniper pebble river harbor quartz harbor pebble kelp"
+    - at: 1787121874916
+      role: user
+      text: tundra river kelp maple
+- session:
+    agent: claude
+    cwd: "C:/work/project-44"
+    diverged: false
+    first_at: 1787105071352
+    id: f1c7002c-0000-4000-8000-18744af2f23d
+    is_subagent: false
+    last_at: 1796083200000
+    title: /work/project-46
+    transcript: projects/C--work-project-709/f1c7002c-0000-4000-8000-18744af2f23d.jsonl
+    user_texts:
+      - /work/project-46
+      - bravo pebble river
+    user_turns: 2
+    warnings: 0
+  turns:
+    - at: 1787105071352
+      role: user
+      text: /work/project-46
+    - at: 1787121871731
+      role: assistant
+      text: quartz quartz kelp
+    - at: 1796083200000
+      role: user
+      text: bravo pebble river

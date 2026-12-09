@@ -93,7 +93,7 @@ formats is officially documented, hence fixtures (Constitution III).
     own store.
   - `brain/<id>/.system_generated/logs/transcript.jsonl` exists for 485 of them only. It is a
     derived JSONL log (records `USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC`, `SYSTEM_MESSAGE`,
-    …; fields `step_index`, `source`, `type`, `status`, `created_at` as `MM/DD/YYYY hh:mm:ss`,
+    …; fields `step_index`, `source`, `type`, `status`, `created_at` as ISO 8601 UTC,
     `content`). Missing for all `.pb` conversations and for 50 `.db` ones (44 top-level), so
     an adapter reading only transcripts lists roughly 400 of about 700 top-level conversations.
   - Titles: `annotations/<id>.pbtxt` holds one field, `title: "…"` (octal-escaped UTF-8), for
@@ -110,11 +110,25 @@ formats is officially documented, hence fixtures (Constitution III).
     is **outside** the home `~/.gemini/antigravity-cli`. The binary also names `.agents/skills`,
     `.agent/skills`, `.gemini/skills`, `.claude/skills`, `.codex/skills` (likely workspace
     discovery; unverified).
-  - Still to check: macOS and Linux layouts.
+- **Antigravity store-layout spike (T009, Linux portion), Ubuntu x86_64, 2026-12-09**:
+  inspected the existing installation over SSH without modifying the store. Its CLI data is at
+  `~/.gemini/antigravity-cli`, with 500 `brain/<id>/.system_generated/logs/transcript.jsonl`
+  files, 698 `annotations/<id>.pbtxt` titles, and `history.jsonl` workspace entries. A private
+  copy of `conversation_summaries.db` passed `quick_check` and exposed the Windows columns
+  and `conversation_parents` table. The source had no active WAL at the time of the check.
+  The first records identified 47 parent-message sub-agents. In 120 transcripts, all 14,409
+  sampled `created_at` values used ISO 8601. The scan
+  also observed `CHECKPOINT` and `ERROR_MESSAGE` records. All 485 Windows transcripts
+  use ISO 8601 as well; an earlier `MM/DD/YYYY hh:mm:ss` reading on Windows came from
+  PowerShell turning the JSON string into a date, not from the file (rechecked 2026-12-09). The
+  adapter reads ISO 8601 only and ignores these non-conversation records.
+  Personal skills are at `~/.gemini/config/skills`. The installed binary did not report its
+  version when queried noninteractively. The macOS check is still open.
 - **Antigravity decision (owner, 2026-12-09, after the spike)**: list only conversations that
-  have `transcript.jsonl`; the older `.pb` format and `.db` conversations without a transcript
-  are not listed (their content cannot be read: the `.pb` files are compressed or encrypted,
-  and the `.db` steps are undocumented protobuf; 20 of the 50 such `.db` files were empty).
+  have `transcript.jsonl`. An older `.pb` or `.db` conversation without this log is not listed.
+  The adapter reads the transcript for IDs where both a transcript and a raw store exist.
+  The raw `.pb` and `.db` conversation data is not decoded (it is compressed, encrypted or
+  stored as undocumented protobuf).
   Title from `annotations/<id>.pbtxt`, falling back to the summary DB `title` and then the
   first prompt. Folder and sub-agent marks come from `<home>/conversation_summaries.db`: first
   `file://` URI of `workspace_uris` as the folder; sub-agent if `parent_conversation_id` is
@@ -128,9 +142,10 @@ formats is officially documented, hence fixtures (Constitution III).
     bytes, which takes no SQLite lock. On a change, during the background refresh (R3, not
     before the first frame), it copies both files into a temporary folder in the cache dir,
     re-reads the sources' sizes, mtimes and header bytes, and copies again (up to three tries)
-    if they moved; then it opens the copy, runs `PRAGMA quick_check` and the queries, and only
-    if all succeed renames the folder over the previous snapshot. Any failure keeps the
-    previous snapshot and counts a warning. The copy is never opened with `immutable=1`
+    if they moved; then it opens the copy read-only and runs `PRAGMA quick_check` and the queries.
+    When validation succeeds and the source still matches, it renames the new generation folder
+    and publishes it by atomically replacing `source.json`. Any failure keeps the previous
+    snapshot and counts a warning. The copy is never opened with `immutable=1`
     (that would ignore the WAL). When the source DB is gone the snapshot is deleted
     (Constitution II, V).
   - **Alternative rejected**: decoding `.db` step protobufs (no schema; silent breakage on
@@ -271,7 +286,7 @@ formats is officially documented, hence fixtures (Constitution III).
   Relay does not depend on it. `agent-relay skill install` copies it into each detected agent's
   user skill folder (data-model `AgentSpec.skill_dir`): `<claude home>/skills/`,
   `<codex home>/skills/`, and for Antigravity `~/.gemini/config/skills/`, which is not under its
-  home (store spike, R5; still to confirm on macOS and Linux) — each overridable by config
+  home (confirmed on Windows and Linux in R5; macOS remains open) — each overridable by config
   `agents.<id>.skills` — as `agent-relay/` with a marker file recording the hash of each
   file written. It writes only into an absent folder, or upgrades a folder whose marker
   matches and whose files are unchanged; anything else is left untouched and reported. MCP

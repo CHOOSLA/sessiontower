@@ -1,1 +1,784 @@
-//! Optional config file, agent homes, cache and state paths (contracts/config.md).
+//! Optional config file, agent homes and skill folders, cache and state locations
+//! (contracts/config.md, contracts/keys.md, data-model.md `AgentSpec`).
+//!
+//! The environment is passed in as an [`Env`] value so tests never touch process variables.
+//! A bad config never stops the tool: problems become `warnings`, reported by `doctor`.
+
+use crate::model::{AgentId, AgentSpec, Rgb};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+// ---------------------------------------------------------------- environment ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Os {
+    Windows,
+    MacOs,
+    Linux,
+}
+
+impl Os {
+    pub fn current() -> Os {
+        if cfg!(windows) {
+            Os::Windows
+        } else if cfg!(target_os = "macos") {
+            Os::MacOs
+        } else {
+            Os::Linux
+        }
+    }
+}
+
+/// A snapshot of what the tool reads from its environment.
+#[derive(Debug, Clone)]
+pub struct Env {
+    vars: HashMap<String, String>,
+    pub home: PathBuf,
+    pub os: Os,
+}
+
+impl Env {
+    pub fn new(home: impl Into<PathBuf>, os: Os) -> Env {
+        Env {
+            vars: HashMap::new(),
+            home: home.into(),
+            os,
+        }
+    }
+
+    pub fn from_process() -> Env {
+        let home = directories::BaseDirs::new()
+            .map(|d| d.home_dir().to_path_buf())
+            .unwrap_or_else(|| PathBuf::from("."));
+        Env {
+            vars: std::env::vars().collect(),
+            home,
+            os: Os::current(),
+        }
+    }
+
+    pub fn with_var(mut self, key: &str, value: &str) -> Env {
+        self.vars.insert(key.to_string(), value.to_string());
+        self
+    }
+
+    /// A variable that is set and not empty.
+    pub fn var(&self, key: &str) -> Option<&str> {
+        self.vars
+            .get(key)
+            .map(String::as_str)
+            .filter(|v| !v.is_empty())
+    }
+
+    /// Expands a leading `~` to the home folder.
+    pub fn expand(&self, p: &str) -> PathBuf {
+        if p == "~" {
+            self.home.clone()
+        } else if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
+            self.home.join(rest)
+        } else {
+            PathBuf::from(p)
+        }
+    }
+
+    /// Finds an executable on `PATH` (with `PATHEXT` on Windows).
+    pub fn which(&self, program: &str) -> Option<PathBuf> {
+        let candidate = Path::new(program);
+        if candidate.components().count() > 1 {
+            return candidate.is_file().then(|| candidate.to_path_buf());
+        }
+        let sep = if self.os == Os::Windows { ';' } else { ':' };
+        let exts: Vec<String> = if self.os == Os::Windows {
+            let mut v = vec![String::new()];
+            v.extend(
+                self.var("PATHEXT")
+                    .unwrap_or(".COM;.EXE;.BAT;.CMD")
+                    .split(';')
+                    .filter(|e| !e.is_empty())
+                    .map(str::to_ascii_lowercase),
+            );
+            v
+        } else {
+            vec![String::new()]
+        };
+        for dir in self.var("PATH")?.split(sep).filter(|d| !d.is_empty()) {
+            for ext in &exts {
+                let p = Path::new(dir).join(format!("{program}{ext}"));
+                if is_executable(&p) {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+}
+
+#[cfg(unix)]
+fn is_executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    p.metadata()
+        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+fn is_executable(p: &Path) -> bool {
+    p.is_file()
+}
+
+// ---------------------------------------------------------------- locations ---
+
+/// Where the tool keeps its own files (data-model persistence table).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paths {
+    /// Config file candidates, first existing one wins.
+    pub config: Vec<PathBuf>,
+    pub cache: PathBuf,
+    pub state: PathBuf,
+}
+
+const APP: &str = "agent-relay";
+
+pub fn paths(env: &Env) -> Paths {
+    let xdg = |var: &str, default: &[&str]| -> PathBuf {
+        env.var(var).map(PathBuf::from).unwrap_or_else(|| {
+            default
+                .iter()
+                .fold(env.home.clone(), |p, part| p.join(part))
+        })
+    };
+    let config_override = env.var("AGENT_RELAY_CONFIG").map(PathBuf::from);
+    match env.os {
+        Os::Windows => {
+            let roaming = env
+                .var("APPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| env.home.join("AppData").join("Roaming"));
+            let local = env
+                .var("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| env.home.join("AppData").join("Local"));
+            Paths {
+                config: vec![
+                    config_override.unwrap_or_else(|| roaming.join(APP).join("config.toml")),
+                ],
+                cache: local.join(APP).join("cache"),
+                state: local.join(APP).join("state"),
+            }
+        }
+        Os::MacOs => {
+            let support = env
+                .home
+                .join("Library")
+                .join("Application Support")
+                .join(APP);
+            Paths {
+                config: match config_override {
+                    Some(p) => vec![p],
+                    None => vec![
+                        xdg("XDG_CONFIG_HOME", &[".config"])
+                            .join(APP)
+                            .join("config.toml"),
+                        support.join("config.toml"),
+                    ],
+                },
+                cache: env
+                    .var("XDG_CACHE_HOME")
+                    .map(|p| PathBuf::from(p).join(APP))
+                    .unwrap_or_else(|| env.home.join("Library").join("Caches").join(APP)),
+                state: env
+                    .var("XDG_STATE_HOME")
+                    .map(|p| PathBuf::from(p).join(APP))
+                    .unwrap_or_else(|| support.join("state")),
+            }
+        }
+        Os::Linux => Paths {
+            config: vec![config_override.unwrap_or_else(|| {
+                xdg("XDG_CONFIG_HOME", &[".config"])
+                    .join(APP)
+                    .join("config.toml")
+            })],
+            cache: xdg("XDG_CACHE_HOME", &[".cache"]).join(APP),
+            state: xdg("XDG_STATE_HOME", &[".local", "state"]).join(APP),
+        },
+    }
+}
+
+// ---------------------------------------------------------------- keys ---
+
+/// The six rebindable actions of contracts/keys.md.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Action {
+    Resume,
+    Relay,
+    NewSession,
+    FolderToggle,
+    PreviewToggle,
+    ClearFilter,
+}
+
+impl Action {
+    pub const ALL: [Action; 6] = [
+        Action::Resume,
+        Action::Relay,
+        Action::NewSession,
+        Action::FolderToggle,
+        Action::PreviewToggle,
+        Action::ClearFilter,
+    ];
+
+    pub fn config_key(self) -> &'static str {
+        match self {
+            Action::Resume => "resume",
+            Action::Relay => "relay",
+            Action::NewSession => "new_session",
+            Action::FolderToggle => "folder_toggle",
+            Action::PreviewToggle => "preview_toggle",
+            Action::ClearFilter => "clear_filter",
+        }
+    }
+
+    fn default_key(self) -> &'static str {
+        match self {
+            Action::Resume => "enter",
+            Action::Relay => "tab",
+            Action::NewSession => "ctrl-o",
+            Action::FolderToggle => "ctrl-d",
+            Action::PreviewToggle => "ctrl-t",
+            Action::ClearFilter => "ctrl-u",
+        }
+    }
+}
+
+/// A key with modifiers, independent of any terminal library. `code` is a lowercase name
+/// (`enter`, `tab`, `f5`, …) or a single character.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KeySpec {
+    pub code: String,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
+const NAMED_KEYS: &[&str] = &[
+    "enter",
+    "tab",
+    "backtab",
+    "space",
+    "backspace",
+    "delete",
+    "insert",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "up",
+    "down",
+    "left",
+    "right",
+    "esc",
+];
+
+impl KeySpec {
+    pub fn parse(s: &str) -> Option<KeySpec> {
+        let lower = s.trim().to_ascii_lowercase();
+        let mut parts: Vec<&str> = lower.split('-').collect();
+        // "ctrl--" would be ctrl + '-'; keep it simple: a trailing empty part means '-'.
+        let code = match parts.pop()? {
+            "" => "-".to_string(),
+            c => c.to_string(),
+        };
+        let (mut ctrl, mut alt, mut shift) = (false, false, false);
+        for m in parts.into_iter().filter(|m| !m.is_empty()) {
+            match m {
+                "ctrl" | "control" => ctrl = true,
+                "alt" | "meta" | "option" => alt = true,
+                "shift" => shift = true,
+                _ => return None,
+            }
+        }
+        let valid = code.chars().count() == 1
+            || NAMED_KEYS.contains(&code.as_str())
+            || (code.starts_with('f')
+                && code[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)));
+        valid.then_some(KeySpec {
+            code,
+            ctrl,
+            alt,
+            shift,
+        })
+    }
+
+    /// Typed characters belong to the filter (contracts/keys.md).
+    pub fn is_printable_without_modifier(&self) -> bool {
+        !self.ctrl && !self.alt && (self.code.chars().count() == 1 || self.code == "space")
+    }
+}
+
+impl fmt::Display for KeySpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.ctrl {
+            f.write_str("ctrl-")?;
+        }
+        if self.alt {
+            f.write_str("alt-")?;
+        }
+        if self.shift {
+            f.write_str("shift-")?;
+        }
+        f.write_str(&self.code)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyMap(BTreeMap<Action, KeySpec>);
+
+impl Default for KeyMap {
+    fn default() -> Self {
+        KeyMap(
+            Action::ALL
+                .into_iter()
+                .map(|a| {
+                    (
+                        a,
+                        KeySpec::parse(a.default_key()).expect("valid default key"),
+                    )
+                })
+                .collect(),
+        )
+    }
+}
+
+impl KeyMap {
+    pub fn get(&self, action: Action) -> &KeySpec {
+        &self.0[&action]
+    }
+
+    /// The action bound to a key, if any.
+    pub fn action_for(&self, key: &KeySpec) -> Option<Action> {
+        self.0.iter().find(|(_, k)| *k == key).map(|(a, _)| *a)
+    }
+}
+
+// ---------------------------------------------------------------- config ---
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterExit {
+    Shell,
+    Close,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Theme {
+    Auto,
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewPos {
+    Right,
+    Bottom,
+    Hidden,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiConfig {
+    /// `auto` or a language tag.
+    pub language: String,
+    pub theme: Theme,
+    pub screen_reader: bool,
+    pub reduce_motion: bool,
+    pub preview: PreviewPos,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchConfig {
+    pub use_shell: bool,
+    pub after_exit: AfterExit,
+    pub ignore_esc_ms: u64,
+}
+
+/// `[agents.<id>]`: every field optional.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentConfig {
+    pub enabled: bool,
+    pub color: Option<Rgb>,
+    pub glyph: Option<String>,
+    pub resume: Option<String>,
+    pub start: Option<String>,
+    pub new: Option<String>,
+    pub art: Option<PathBuf>,
+    pub root: Option<String>,
+    pub skills: Option<String>,
+}
+
+impl Default for AgentConfig {
+    fn default() -> Self {
+        AgentConfig {
+            enabled: true,
+            color: None,
+            glyph: None,
+            resume: None,
+            start: None,
+            new: None,
+            art: None,
+            root: None,
+            skills: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub ui: UiConfig,
+    pub launch: LaunchConfig,
+    pub agents: BTreeMap<AgentId, AgentConfig>,
+    pub keys: KeyMap,
+    pub extra_secret_patterns: Vec<String>,
+    /// Problems found while reading; shown by `doctor`, never fatal.
+    pub warnings: Vec<String>,
+    /// The file read, if any.
+    pub source: Option<PathBuf>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            ui: UiConfig {
+                language: "auto".into(),
+                theme: Theme::Auto,
+                screen_reader: false,
+                reduce_motion: false,
+                preview: PreviewPos::Right,
+            },
+            launch: LaunchConfig {
+                use_shell: true,
+                after_exit: AfterExit::Shell,
+                ignore_esc_ms: 400,
+            },
+            agents: AgentId::ALL
+                .into_iter()
+                .map(|a| (a, AgentConfig::default()))
+                .collect(),
+            keys: KeyMap::default(),
+            extra_secret_patterns: Vec::new(),
+            warnings: Vec::new(),
+            source: None,
+        }
+    }
+}
+
+/// Built-in agent defaults (research R5, R9).
+struct AgentDefaults {
+    home: &'static [&'static str],
+    home_var: Option<&'static str>,
+    /// Skill folder: `None` = `<home>/skills`, else a path under the user's home folder.
+    skills: Option<&'static [&'static str]>,
+    program: &'static str,
+    resume: &'static str,
+    start: &'static str,
+    new: &'static str,
+    glyph: &'static str,
+    color: Rgb,
+}
+
+fn defaults(id: AgentId) -> AgentDefaults {
+    match id {
+        AgentId::Claude => AgentDefaults {
+            home: &[".claude"],
+            home_var: Some("CLAUDE_CONFIG_DIR"),
+            skills: None,
+            program: "claude",
+            resume: "claude --resume {id}",
+            start: "claude -n {name} {prompt}",
+            new: "claude",
+            glyph: "C",
+            color: Rgb(0xb3, 0x5c, 0x00),
+        },
+        AgentId::Codex => AgentDefaults {
+            home: &[".codex"],
+            home_var: Some("CODEX_HOME"),
+            skills: None,
+            program: "codex",
+            resume: "codex resume {id}",
+            start: "codex {prompt}",
+            new: "codex",
+            glyph: "X",
+            color: Rgb(0x1a, 0x7f, 0x37),
+        },
+        AgentId::Agy => AgentDefaults {
+            home: &[".gemini", "antigravity-cli"],
+            home_var: None,
+            skills: Some(&[".gemini", "config", "skills"]),
+            program: "agy",
+            resume: "agy --conversation {id}",
+            start: "agy -i {prompt}",
+            new: "agy",
+            glyph: "A",
+            color: Rgb(0x1f, 0x5f, 0xd1),
+        },
+    }
+}
+
+/// First word of a command template: the program whose presence makes the agent "installed".
+fn program_of(template: &str) -> &str {
+    template.split_whitespace().next().unwrap_or("")
+}
+
+impl Config {
+    /// Reads the first existing config file; no file means defaults.
+    pub fn load(env: &Env) -> Config {
+        for path in paths(env).config {
+            match std::fs::read_to_string(&path) {
+                Ok(text) => {
+                    let mut cfg = Config::parse(&text);
+                    cfg.source = Some(path);
+                    return cfg;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    let mut cfg = Config::default();
+                    cfg.warnings
+                        .push(format!("{}: cannot read ({e})", path.display()));
+                    return cfg;
+                }
+            }
+        }
+        Config::default()
+    }
+
+    /// Parses config text. Invalid TOML gives defaults plus one warning; unknown keys and bad
+    /// values are skipped with a warning each.
+    pub fn parse(text: &str) -> Config {
+        let mut cfg = Config::default();
+        let table: toml::Table = match text.parse() {
+            Ok(t) => t,
+            Err(e) => {
+                cfg.warnings.push(format!(
+                    "config is not valid TOML, using defaults: {}",
+                    e.message()
+                ));
+                return cfg;
+            }
+        };
+        let mut r = Reader {
+            warnings: &mut cfg.warnings,
+        };
+        for (section, value) in &table {
+            match section.as_str() {
+                "ui" => r.section(section, value, |r, key, v| {
+                    let ui = &mut cfg.ui;
+                    match key {
+                        "language" => r.string(v).map(|s| ui.language = s),
+                        "theme" => r
+                            .choice(v, &[("auto", Theme::Auto), ("dark", Theme::Dark), ("light", Theme::Light)])
+                            .map(|t| ui.theme = t),
+                        "screen_reader" => r.bool(v).map(|b| ui.screen_reader = b),
+                        "reduce_motion" => r.bool(v).map(|b| ui.reduce_motion = b),
+                        "preview" => r
+                            .choice(
+                                v,
+                                &[
+                                    ("right", PreviewPos::Right),
+                                    ("bottom", PreviewPos::Bottom),
+                                    ("hidden", PreviewPos::Hidden),
+                                ],
+                            )
+                            .map(|p| ui.preview = p),
+                        _ => None,
+                    }
+                }),
+                "launch" => r.section(section, value, |r, key, v| {
+                    let l = &mut cfg.launch;
+                    match key {
+                        "use_shell" => r.bool(v).map(|b| l.use_shell = b),
+                        "after_exit" => r
+                            .choice(v, &[("shell", AfterExit::Shell), ("close", AfterExit::Close)])
+                            .map(|a| l.after_exit = a),
+                        "ignore_esc_ms" => r
+                            .int(v)
+                            .filter(|n| (0..=10_000).contains(n))
+                            .map(|n| l.ignore_esc_ms = n as u64),
+                        _ => None,
+                    }
+                }),
+                "agents" => {
+                    let Some(agents) = value.as_table() else {
+                        r.warn("agents: expected a table");
+                        continue;
+                    };
+                    for (name, body) in agents {
+                        let Ok(id) = name.parse::<AgentId>() else {
+                            r.warn(&format!("agents.{name}: unknown agent"));
+                            continue;
+                        };
+                        let path = format!("agents.{name}");
+                        let a = cfg.agents.entry(id).or_default();
+                        r.section(&path, body, |r, key, v| match key {
+                            "enabled" => r.bool(v).map(|b| a.enabled = b),
+                            "color" => r
+                                .string(v)
+                                .and_then(|s| s.parse::<Rgb>().ok())
+                                .map(|c| a.color = Some(c)),
+                            "glyph" => r
+                                .string(v)
+                                .filter(|g| crate::text::width(g) == 1)
+                                .map(|g| a.glyph = Some(g)),
+                            "resume" => r.string(v).map(|s| a.resume = Some(s)),
+                            "start" => r.string(v).map(|s| a.start = Some(s)),
+                            "new" => r.string(v).map(|s| a.new = Some(s)),
+                            "art" => r.string(v).map(|s| a.art = Some(PathBuf::from(s))),
+                            "root" => r.string(v).map(|s| a.root = Some(s)),
+                            "skills" => r.string(v).map(|s| a.skills = Some(s)),
+                            _ => None,
+                        });
+                    }
+                }
+                "keys" => r.section(section, value, |r, key, v| {
+                    let action = Action::ALL.into_iter().find(|a| a.config_key() == key)?;
+                    let spec = r.string(v).and_then(|s| KeySpec::parse(&s))?;
+                    if spec.is_printable_without_modifier() {
+                        // Known key, valid value, but not allowed: own warning, default kept.
+                        r.warn(&format!(
+                            "keys.{key}: `{spec}` is a typed character; it stays in the filter and the default `{}` is kept",
+                            cfg.keys.get(action)
+                        ));
+                        return Some(());
+                    }
+                    cfg.keys.0.insert(action, spec);
+                    Some(())
+                }),
+                "relay" => r.section(section, value, |r, key, v| match key {
+                    "extra_secret_patterns" => {
+                        let list = v.as_array()?;
+                        let pats: Option<Vec<String>> = list
+                            .iter()
+                            .map(|p| p.as_str().map(str::to_string))
+                            .collect();
+                        let pats = pats?;
+                        for p in &pats {
+                            if regex::Regex::new(p).is_err() {
+                                r.warn(&format!("relay.extra_secret_patterns: `{p}` is not a valid regex; skipped"));
+                            }
+                        }
+                        cfg.extra_secret_patterns = pats
+                            .into_iter()
+                            .filter(|p| regex::Regex::new(p).is_ok())
+                            .collect();
+                        Some(())
+                    }
+                    _ => None,
+                }),
+                _ => r.warn(&format!("{section}: unknown section")),
+            }
+        }
+        cfg
+    }
+
+    /// The enabled agents, built from defaults merged with `[agents.<id>]`, in built-in order
+    /// (data-model `AgentSpec`).
+    pub fn agents(&self, env: &Env) -> Vec<AgentSpec> {
+        AgentId::ALL
+            .into_iter()
+            .filter_map(|id| {
+                let c = self.agents.get(&id).cloned().unwrap_or_default();
+                if !c.enabled {
+                    return None;
+                }
+                let d = defaults(id);
+                let home = c
+                    .root
+                    .as_deref()
+                    .map(|r| env.expand(r))
+                    .or_else(|| d.home_var.and_then(|v| env.var(v)).map(PathBuf::from))
+                    .unwrap_or_else(|| d.home.iter().fold(env.home.clone(), |p, s| p.join(s)));
+                let skill_dir =
+                    c.skills
+                        .as_deref()
+                        .map(|s| env.expand(s))
+                        .unwrap_or_else(|| match d.skills {
+                            Some(parts) => parts.iter().fold(env.home.clone(), |p, s| p.join(s)),
+                            None => home.join("skills"),
+                        });
+                let resume_cmd = c.resume.clone().unwrap_or_else(|| d.resume.into());
+                let program = program_of(&resume_cmd).to_string();
+                let program = if program.is_empty() {
+                    d.program.to_string()
+                } else {
+                    program
+                };
+                Some(AgentSpec {
+                    id,
+                    display_name: id.display_name().into(),
+                    installed: env.which(&program).is_some(),
+                    skill_installed: skill_dir.join("agent-relay").join("SKILL.md").is_file(),
+                    home,
+                    skill_dir,
+                    start_cmd: c.start.clone().unwrap_or_else(|| d.start.into()),
+                    new_cmd: c.new.clone().unwrap_or_else(|| d.new.into()),
+                    resume_cmd,
+                    color: c.color.or(Some(d.color)),
+                    glyph: c.glyph.clone().unwrap_or_else(|| d.glyph.into()),
+                })
+            })
+            .collect()
+    }
+
+    /// Art file configured for an agent, if any.
+    pub fn art(&self, id: AgentId, env: &Env) -> Option<PathBuf> {
+        self.agents
+            .get(&id)
+            .and_then(|a| a.art.as_ref())
+            .map(|p| env.expand(&p.to_string_lossy()))
+    }
+}
+
+/// Walks one table, warning on unknown keys and on values of the wrong type.
+struct Reader<'w> {
+    warnings: &'w mut Vec<String>,
+}
+
+impl Reader<'_> {
+    fn warn(&mut self, msg: &str) {
+        self.warnings.push(msg.to_string());
+    }
+
+    /// Calls `f` for each key; `f` returns `None` for an unknown key or a bad value.
+    fn section<F>(&mut self, path: &str, value: &toml::Value, mut f: F)
+    where
+        F: FnMut(&mut Reader<'_>, &str, &toml::Value) -> Option<()>,
+    {
+        let Some(t) = value.as_table() else {
+            self.warn(&format!("{path}: expected a table"));
+            return;
+        };
+        for (key, v) in t {
+            let before = self.warnings.len();
+            let ok = f(self, key, v).is_some();
+            if !ok && self.warnings.len() == before {
+                self.warn(&format!(
+                    "{path}.{key}: unknown key or invalid value; ignored"
+                ));
+            }
+        }
+    }
+
+    fn string(&self, v: &toml::Value) -> Option<String> {
+        v.as_str().map(str::to_string)
+    }
+
+    fn bool(&self, v: &toml::Value) -> Option<bool> {
+        v.as_bool()
+    }
+
+    fn int(&self, v: &toml::Value) -> Option<i64> {
+        v.as_integer()
+    }
+
+    fn choice<T: Copy>(&self, v: &toml::Value, options: &[(&str, T)]) -> Option<T> {
+        let s = v.as_str()?;
+        options.iter().find(|(k, _)| *k == s).map(|(_, t)| *t)
+    }
+}

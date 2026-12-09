@@ -20,6 +20,14 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - uses: EmbarkStudios/cargo-deny-action@v2
 
+  msrv:
+    # rust-version in Cargo.toml: rusqlite 0.43 and File::try_lock need 1.89.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.89
+      - run: cargo test --workspace --locked
+
   test:
     # Every tier-1 target of the constitution (plan.md Target Platform).
     strategy:

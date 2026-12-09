@@ -1,5 +1,8 @@
 //! `cargo xtask <task>`: repository chores that are not part of the shipped binary.
 
+mod anonymize;
+mod corpus;
+
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: cargo xtask <anonymize|corpus|budget|ftl-check> [options]";
@@ -10,16 +13,23 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    match task.as_str() {
-        "anonymize" | "corpus" | "budget" => {
-            eprintln!("xtask {task}: not implemented yet");
-            ExitCode::from(1)
-        }
-        // Stays green until the real check lands with the Korean translation (T071).
-        "ftl-check" => ExitCode::SUCCESS,
+    let rest = &args[1..];
+    let result = match task.as_str() {
+        "anonymize" => anonymize::run(rest),
+        "corpus" => corpus::run(rest).map_err(|e| e.to_string()),
+        "budget" => Err(format!("{task}: not implemented yet")),
+        // Stays green until the real check lands with the Korean translation.
+        "ftl-check" => Ok(()),
         _ => {
             eprintln!("{USAGE}");
-            ExitCode::from(2)
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("xtask {task}: {e}");
+            ExitCode::from(1)
         }
     }
 }

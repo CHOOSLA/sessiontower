@@ -1,0 +1,236 @@
+//! Agent homes, skill folders and config keys (data-model.md `AgentSpec.home`,
+//! `AgentSpec.skill_dir`, `AgentSpec.installed`; contracts/config.md, contracts/keys.md).
+
+use relay_core::config::{Action, Config, Env, Os, paths};
+use relay_core::index::Index;
+use relay_core::model::AgentId;
+use std::path::{Path, PathBuf};
+
+fn home() -> PathBuf {
+    PathBuf::from("/h")
+}
+
+fn env() -> Env {
+    Env::new(home(), Os::Linux)
+}
+
+fn spec(cfg: &Config, env: &Env, id: AgentId) -> Option<relay_core::model::AgentSpec> {
+    cfg.agents(env).into_iter().find(|a| a.id == id)
+}
+
+#[test]
+fn defaults_without_config_or_variables() {
+    let cfg = Config::parse("");
+    let e = env();
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Claude).unwrap().home,
+        home().join(".claude")
+    );
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Codex).unwrap().home,
+        home().join(".codex")
+    );
+    let agy = spec(&cfg, &e, AgentId::Agy).unwrap();
+    assert_eq!(agy.home, home().join(".gemini/antigravity-cli"));
+    assert!(cfg.warnings.is_empty());
+}
+
+#[test]
+fn variable_beats_default_and_config_beats_variable() {
+    let e = env()
+        .with_var("CLAUDE_CONFIG_DIR", "/moved/claude")
+        .with_var("CODEX_HOME", "/moved/codex");
+    let cfg = Config::parse("");
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Claude).unwrap().home,
+        Path::new("/moved/claude")
+    );
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Codex).unwrap().home,
+        Path::new("/moved/codex")
+    );
+
+    let cfg = Config::parse("[agents.codex]\nroot = \"~/cfg-codex\"\n");
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Codex).unwrap().home,
+        home().join("cfg-codex")
+    );
+}
+
+#[test]
+fn antigravity_uses_config_or_default_only() {
+    // No variable exists for Antigravity; an unrelated one must not move it.
+    let e = env().with_var("GEMINI_HOME", "/elsewhere");
+    let cfg = Config::parse("");
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Agy).unwrap().home,
+        home().join(".gemini/antigravity-cli")
+    );
+    let cfg = Config::parse("[agents.agy]\nroot = \"/data/agy\"\n");
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Agy).unwrap().home,
+        Path::new("/data/agy")
+    );
+}
+
+#[test]
+fn skill_dir_defaults_per_agent_and_follows_config() {
+    let e = env().with_var("CODEX_HOME", "/moved/codex");
+    let cfg = Config::parse("");
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Claude).unwrap().skill_dir,
+        home().join(".claude/skills")
+    );
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Codex).unwrap().skill_dir,
+        Path::new("/moved/codex/skills")
+    );
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Agy).unwrap().skill_dir,
+        home().join(".gemini/config/skills")
+    );
+
+    let cfg = Config::parse("[agents.agy]\nskills = \"~/my-skills\"\n");
+    assert_eq!(
+        spec(&cfg, &e, AgentId::Agy).unwrap().skill_dir,
+        home().join("my-skills")
+    );
+}
+
+#[test]
+fn disabled_agent_is_removed() {
+    let cfg = Config::parse("[agents.codex]\nenabled = false\n");
+    let ids: Vec<_> = cfg.agents(&env()).into_iter().map(|a| a.id).collect();
+    assert_eq!(ids, vec![AgentId::Claude, AgentId::Agy]);
+}
+
+#[test]
+fn disabled_agent_sessions_are_not_listed_fresh_or_warm() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let config = |codex_enabled: bool| {
+        Config::parse(&format!(
+            "[agents.claude]\nroot = '{}'\n[agents.codex]\nroot = '{}'\nenabled = {codex_enabled}\n[agents.agy]\nenabled = false\n",
+            fixtures.join("claude/v1").display(),
+            fixtures.join("codex/v1").display(),
+        ))
+        .agents(&env())
+    };
+    let has_codex = |sessions: &[relay_core::model::Session]| {
+        sessions.iter().any(|s| s.agent == AgentId::Codex)
+    };
+    let cache = tempfile::tempdir().unwrap();
+    let mut index = Index::default();
+    assert!(has_codex(
+        &index.refresh(&config(true), cache.path()).sessions
+    ));
+
+    // Warm rows from an index built while Codex was on are filtered by the current agents.
+    let off = config(false);
+    let warm = index.sessions_for(&off);
+    assert!(!warm.is_empty() && !has_codex(&warm));
+    let fresh = Index::default().refresh(&off, cache.path()).sessions;
+    assert!(!fresh.is_empty() && !has_codex(&fresh));
+}
+
+#[test]
+fn configured_commands_and_glyph_replace_defaults() {
+    let cfg = Config::parse(
+        "[agents.claude]\nresume = \"cl -r {id}\"\nstart = \"cl {prompt}\"\nnew = \"cl\"\nglyph = \"K\"\ncolor = \"#102030\"\n",
+    );
+    let c = spec(&cfg, &env(), AgentId::Claude).unwrap();
+    assert_eq!(c.resume_cmd, "cl -r {id}");
+    assert_eq!(c.start_cmd, "cl {prompt}");
+    assert_eq!(c.new_cmd, "cl");
+    assert_eq!(c.glyph, "K");
+    assert_eq!(c.color, Some(relay_core::model::Rgb(0x10, 0x20, 0x30)));
+    assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+}
+
+#[test]
+fn bad_glyph_falls_back_with_warning() {
+    let cfg = Config::parse("[agents.codex]\nglyph = \"XX\"\n");
+    assert_eq!(spec(&cfg, &env(), AgentId::Codex).unwrap().glyph, "X");
+    assert_eq!(cfg.warnings.len(), 1);
+}
+
+#[test]
+fn unknown_keys_and_bad_toml_are_warnings_not_failures() {
+    let cfg = Config::parse("[ui]\nlanguge = \"ko\"\n[nonsense]\nx = 1\n");
+    assert_eq!(cfg.warnings.len(), 2, "{:?}", cfg.warnings);
+    assert!(cfg.warnings.iter().any(|w| w.contains("ui.languge")));
+
+    let cfg = Config::parse("[ui\nlanguage=");
+    assert_eq!(cfg.warnings.len(), 1);
+    assert_eq!(cfg.ui.language, "auto");
+}
+
+#[test]
+fn key_bindings_resolve_and_printable_keys_are_ignored() {
+    let cfg = Config::parse("[keys]\nrelay = \"ctrl-r\"\nresume = \"x\"\n");
+    assert_eq!(cfg.keys.get(Action::Relay).to_string(), "ctrl-r");
+    // A printable key without Ctrl/Alt belongs to the filter: ignored, default kept.
+    assert_eq!(cfg.keys.get(Action::Resume).to_string(), "enter");
+    assert_eq!(cfg.warnings.len(), 1);
+    assert!(cfg.warnings[0].contains("keys.resume"));
+    assert_eq!(cfg.keys.get(Action::FolderToggle).to_string(), "ctrl-d");
+}
+
+#[test]
+fn launch_settings_are_read() {
+    let cfg =
+        Config::parse("[launch]\nignore_esc_ms = 250\nafter_exit = \"close\"\nuse_shell = false\n");
+    assert_eq!(cfg.launch.ignore_esc_ms, 250);
+    assert!(!cfg.launch.use_shell);
+    assert_eq!(cfg.launch.after_exit, relay_core::config::AfterExit::Close);
+    assert_eq!(Config::parse("").launch.ignore_esc_ms, 400);
+}
+
+#[test]
+fn installed_follows_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = if cfg!(windows) { "codex.exe" } else { "codex" };
+    std::fs::write(dir.path().join(exe), b"").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.path().join(exe), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+    }
+    let e = Env::new(home(), Os::current())
+        .with_var("PATH", dir.path().to_str().unwrap())
+        .with_var("PATHEXT", ".EXE");
+    let cfg = Config::parse("");
+    assert!(spec(&cfg, &e, AgentId::Codex).unwrap().installed);
+    assert!(!spec(&cfg, &e, AgentId::Claude).unwrap().installed);
+}
+
+#[test]
+fn config_cache_and_state_locations() {
+    let e = Env::new(home(), Os::Linux);
+    let p = paths(&e);
+    assert_eq!(
+        p.config,
+        vec![home().join(".config/agent-relay/config.toml")]
+    );
+    assert_eq!(p.cache, home().join(".cache/agent-relay"));
+    assert_eq!(p.state, home().join(".local/state/agent-relay"));
+
+    let e = Env::new(home(), Os::Linux).with_var("AGENT_RELAY_CONFIG", "/x/c.toml");
+    assert_eq!(paths(&e).config, vec![PathBuf::from("/x/c.toml")]);
+
+    let e = Env::new(home(), Os::MacOs);
+    let p = paths(&e);
+    assert_eq!(p.config.len(), 2);
+    assert_eq!(p.cache, home().join("Library/Caches/agent-relay"));
+
+    let e = Env::new(home(), Os::Windows)
+        .with_var("APPDATA", "/h/AppData/Roaming")
+        .with_var("LOCALAPPDATA", "/h/AppData/Local");
+    let p = paths(&e);
+    assert_eq!(
+        p.config,
+        vec![PathBuf::from("/h/AppData/Roaming/agent-relay/config.toml")]
+    );
+    assert_eq!(p.cache, PathBuf::from("/h/AppData/Local/agent-relay/cache"));
+    assert_eq!(p.state, PathBuf::from("/h/AppData/Local/agent-relay/state"));
+}

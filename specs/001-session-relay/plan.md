@@ -19,7 +19,7 @@ speedups (research R3, R4) and dropping its runtime dependencies (Python, fzf, W
 
 ## Technical Context
 
-**Language/Version**: Rust stable (MSRV 1.85, edition 2024)
+**Language/Version**: Rust stable (MSRV 1.89, edition 2024; rusqlite 0.43 and `File::try_lock` need 1.89, ratatui 0.30 already needs 1.88)
 
 **Primary Dependencies**: clap, crossterm, ratatui, nucleo (fuzzy), serde + serde_json, postcard
 (index cache), rusqlite with bundled SQLite (read-only copy of the Antigravity summary DB,

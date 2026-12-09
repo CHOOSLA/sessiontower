@@ -114,8 +114,13 @@ State: `Composed → Launched` (no persistence; dry-run prints `command`).
 ## IndexEntry (persisted)
 
 `cache_dir/index-v{N}.bin` — map transcript path → { size, mtime_ns, parse
-offset (for append-only tail parsing), Session snapshot incl. `user_texts` }. Bumping N
-invalidates.
+offset (for append-only tail parsing), fingerprint, Session snapshot incl. `user_texts` }.
+Bumping N invalidates; a save removes files of older versions. When a file has grown, parsing
+continues from the stored offset only if the fingerprint still matches: a hash of the first
+4 KiB and the last 64 KiB before the offset. An edit of the same length elsewhere in the old
+part is not detected until the file is rewritten with a new size; otherwise the whole file is
+parsed again. A scan reads up to the size taken when the file was opened, so records an agent
+appends during the scan are read by the next refresh.
 Atomic write (temp + rename). For Antigravity the folder, title and sub-agent mark also depend
 on the summary snapshot and the annotation file; a new snapshot or a changed annotation
 re-derives those fields for the affected entries without re-parsing the transcript.
@@ -131,10 +136,18 @@ lazily; entries for deleted files dropped.
 
 ## Antigravity summary snapshot (persisted)
 
-`cache_dir/agy-summaries/` — copy of the Antigravity `<home>/conversation_summaries.db` and its
-`-wal`, plus `source.json` with the sources' sizes, mtimes, DB change counter and WAL salts.
-Replaced only by a validated copy (temp folder, recheck, `quick_check`, rename); deleted when
-the source is gone; the original is never opened with SQLite (research R5, Constitution II).
+`cache_dir/agy-summaries/` — the active generation contains a copy of the Antigravity
+`<home>/conversation_summaries.db` and its `-wal`. `source.json` names the active generation and
+holds the source home, sizes, mtimes, DB change counter and WAL salts. A refresh validates the
+staged copy with `quick_check`, renames the staged directory, and atomically publishes its
+manifest before retiring the old generation. Concurrent launchers serialize these steps with an
+OS file lock on `cache_dir/agy-summaries.lock` (released when the process exits, so a crash
+cannot leave it held). Under the lock every refresh removes generation and staging folders the
+manifest does not name, so a crash or an old generation still open elsewhere is cleaned up
+later. A launcher that cannot take the lock within 5 s reads the current generation without
+it, counts a warning, and accepts the rows only if `source.json` named the same generation
+before and after the read. The snapshot is deleted when its source is gone or the configured home has no summary
+DB. The original is never opened with SQLite (research R5, Constitution II).
 
 ## TerminalTheme (persisted, state dir)
 

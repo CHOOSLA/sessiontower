@@ -93,7 +93,8 @@ specs/001-session-relay/
 │   ├── config.md
 │   ├── integrations.md
 │   └── skill.md
-└── tasks.md             # /speckit-tasks
+├── tasks.md             # /speckit-tasks
+└── quickstart-results.md  # filled by the final validation run
 ```
 
 ### Source Code (repository root)
@@ -114,8 +115,12 @@ crates/
 │       ├── mask.rs             # secret masking (FR-018, research R15)
 │       ├── relay.rs            # opening message, load command, command rendering, shell quoting
 │       ├── launch.rs           # chdir + exec (unix) / spawn shell (windows)
-│       ├── config.rs
-│       └── model.rs            # Session, Turn, AgentSpec
+│       ├── config.rs           # config file, agent homes, cache/state paths
+│       ├── i18n.rs             # Fluent loading, language choice, per-key fallback (R16)
+│       ├── text.rs             # display width, grapheme-safe truncation (R16)
+│       ├── state.rs            # TerminalTheme, LaunchStats in the state dir
+│       └── model.rs            # Session, Turn, AgentSpec, ListScope
+│   └── tests/                  # fixture, search, relocation, mask, brief, transcript, relay tests
 └── agent-relay/                # binary
     └── src/
         ├── main.rs             # clap CLI → commands in contracts/cli.md
@@ -127,14 +132,19 @@ crates/
             ├── preview.rs      # worker thread; debounce only on cache misses (R4)
             ├── picker.rs       # card picker modal, compact fallback, cross-vendor notice
             ├── theme.rs        # dark/light palettes, OSC 11 detection, NO_COLOR
+            ├── bench.rs        # hidden --bench mode: scripted keys on TestBackend, writes LaunchStats
             └── art/            # braille z-buffer renderer (ported from handoff-rs), glyph extrusion
+    └── tests/                  # CLI contract tests (assert_cmd), screen-reader and snippet tests
 locales/{en.ftl,ko.ftl}         # Fluent strings, embedded at build (research R16)
 fixtures/{claude,codex,agy}/<format-version>/   # miniature store trees incl. side files (R12)
 fixtures/secrets/               # published secret sample set + secret-free sample (SC-007)
 integrations/{wezterm.lua,tmux.conf,zellij.kdl,kitty.conf,wt.json,zsh.zsh,bash.sh,fish.fish,pwsh.ps1}
 skills/agent-relay/SKILL.md
-xtask/                          # anonymize fixtures, generate perf corpus
+xtask/                          # anonymize fixtures, perf corpus, budget check, ftl-check
+deny.toml                       # bans network crates (Constitution V)
+README.md, CHANGELOG.md
 .github/workflows/{ci.yml,release.yml,drift.yml}
+.github/release-notes-template.md
 ```
 
 **Structure Decision**: Two-crate workspace. `relay-core` is the single parser and the only

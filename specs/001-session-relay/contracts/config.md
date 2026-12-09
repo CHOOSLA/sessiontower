@@ -20,7 +20,7 @@ after_exit = "shell"     # shell | close (popup and shell-widget integrations pa
 ignore_esc_ms = 400
 
 [agents.claude]
-enabled = true
+enabled = true                # false: the agent and its sessions are left out of discovery, the list and the pickers
 color = "#b35c00"             # checked like palette colours: below 4.5:1 → default fg + doctor warning
 glyph = "C"
 resume = "claude --resume {id}"

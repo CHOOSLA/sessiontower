@@ -22,12 +22,14 @@ speedups (research R3, R4) and dropping its runtime dependencies (Python, fzf, W
 **Language/Version**: Rust stable (MSRV 1.85, edition 2024)
 
 **Primary Dependencies**: clap, crossterm, ratatui, nucleo (fuzzy), serde + serde_json, postcard
-(index cache), toml, directories, fluent-bundle + sys-locale (i18n), unicode-width +
+(index cache), rusqlite with bundled SQLite (read-only copy of the Antigravity summary DB,
+R5), toml, directories, fluent-bundle + sys-locale (i18n), unicode-width +
 unicode-segmentation (wide text), regex (secret masking), insta (tests), dist (release)
 
 **Storage**: Cache dir — index incl. user-message search text, brief cache, title cache
 (derived from agent stores only). State dir — terminal theme and last-launch stats. Optional
-TOML config. No database, no full-text index (data-model persistence table).
+TOML config. No database of our own and no full-text index; the cache holds a copy of the
+Antigravity summary DB that is only read (data-model persistence table).
 
 **Testing**: `cargo test` — unit, fixture snapshot (insta) per adapter, CLI contract tests
 (assert_cmd), perf check on generated 1,000-session corpus; integration snippet smoke tests.
@@ -54,7 +56,7 @@ Antigravity CLI); 9 integration targets.
 | Principle | Status | Evidence |
 |-----------|--------|----------|
 | I. One Binary, Any Terminal | PASS | Single binary; fzf/Python/WezTerm removed; integrations are snippets ([integrations](contracts/integrations.md)) |
-| II. Agent Data Is Read-Only | PASS | Relay writes nothing to the target agent (R6). Two writes into agent areas: the Claude relocation copy, which is the byte-identical copy Principle II's MAY clause permits, when the recorded folder is gone (only adds to an older prefix copy, never writes over a diverged one, announced; R5) and the optional `skill install` (absent folder, or marker-verified unedited upgrade only; R9). Both are guarded as described in R5 and R9 |
+| II. Agent Data Is Read-Only | PASS | Relay writes nothing to the target agent (R6). Two writes into agent areas: the Claude relocation copy, which is the byte-identical copy Principle II's MAY clause permits, when the recorded folder is gone (only adds to an older prefix copy, never writes over a diverged one, announced; R5) and the optional `skill install` (absent folder, or marker-verified unedited upgrade only; R9). Both are guarded as described in R5 and R9. The Antigravity summary DB is never opened in place; a copy in the cache dir is read (R5) |
 | III. Adapters Isolated & Fixture-Tested | PASS | `relay-core/src/adapters/{claude,codex,agy}.rs`; fixtures are miniature store trees incl. side files (R12); insta snapshots; unknown records counted |
 | IV. Instant by Budget | PASS | Index-first render + background refresh (R3); cached previews drawn without debounce (R4); theme read from state for the first frame, re-checked after it and redrawn in place (R17); `LaunchStats` records first frame, cached preview and animation frame maxima for the CI budget check |
 | V. Local Only | PASS | No network crate dependencies; CI denies `reqwest`/`hyper` via cargo-deny. Cache dir holds only data derived from agent stores. Theme and launch stats are not caches and live in the state dir (data-model). Text leaving for another agent is secret-masked (R15) |
@@ -74,6 +76,9 @@ review):
   its MAY clause and the skill folder is not an agent file, so II passes; the
   Antigravity location override was removed (none exists) in favour of the `agents.agy.root`
   key; the remembered theme is re-checked every launch so FR-021 holds after a theme change.
+- After the Antigravity store spike (2026-12-09): II — the summary DB is read from a cache
+  copy so no lock is taken on the agent's files; V — that copy is derived from an agent store,
+  so it belongs in the cache dir. The new dependency (rusqlite, bundled) has no network code.
 
 No unjustified violations remain.
 
@@ -107,7 +112,7 @@ crates/
 │       ├── adapters/           # one file per agent + mod.rs trait Adapter
 │       │   ├── claude.rs       #   discovery, parse, resume/start cmds, relocation guard
 │       │   ├── codex.rs
-│       │   └── agy.rs          #   incl. pbtxt title decode + title cache
+│       │   └── agy.rs          #   incl. pbtxt title decode + title cache, summary-DB snapshot (folder, sub-agents)
 │       ├── index.rs            # IndexEntry cache, incremental tail parse, de-dup, search text
 │       ├── search.rs           # query parse (dir:, words), fuzzy fields + message substring, match line
 │       ├── brief.rs            # Brief + BriefCache, backward tail read (preview only)
@@ -176,8 +181,8 @@ scenario uses only what exists by then.
    release pipeline, install docs; English and Korean locales with the `.ftl` CI check; themes,
    `NO_COLOR`, screen-reader front-end.
    Exit: quickstart 8, 9, 14–16, 22, 23; SC-004, SC-008, SC-009.
-5. **Skill (Story 5)**: optional skill + marker-guarded install into each agent's resolved
-   home. Exit: quickstart 12 and the skill line of 24.
+5. **Skill (Story 5)**: optional skill + marker-guarded install into each agent's skill folder
+   (`AgentSpec.skill_dir`). Exit: quickstart 12 and the skill line of 24.
    The MCP server is a follow-up after v1.
 
 ## Complexity Tracking

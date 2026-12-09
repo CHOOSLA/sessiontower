@@ -383,6 +383,9 @@ topic; confirm it is found and its transcript is read.
   the tool does not replace the agents or the terminal.
 - v1 supports Claude Code, Codex CLI and Antigravity CLI. Gemini CLI and OpenCode are the
   next adapters; their absence does not block v1.
+- A session counts as discovered when the agent keeps a readable record of it. Antigravity
+  conversations stored only in its older format, or without its conversation log, cannot be
+  read and are not listed; Antigravity itself can still open them.
 - Summarising is left to the receiving agent, which reads the full cleaned transcript
   (typically 40–60k characters even for 20 MB raw files). Converting one agent's native
   transcript into another agent's native format, and injecting the transcript through

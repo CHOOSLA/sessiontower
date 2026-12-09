@@ -74,7 +74,7 @@ formats is officially documented, hence fixtures (Constitution III).
 |-------|---------------------|--------------|--------------|--------|--------------------|
 | Claude Code | `<home>/projects/<slug>/`, home `~/.claude` (`CLAUDE_CONFIG_DIR`) | `<uuid>.jsonl`; `agent-*.jsonl` and `<id>/subagents/` are sub-agents | summary / first user prompt | `claude --resume <id>` | `claude -n <name> <prompt>` |
 | Codex CLI | `<home>/sessions/**/rollout-*.jsonl`, `<home>/archived_sessions/`, home `~/.codex` (`CODEX_HOME`) | `rollout-<ts>-<uuid>.jsonl` | `session_index.jsonl` thread name / first prompt | `codex resume <id>` | `codex <prompt>` |
-| Antigravity CLI | `<home>/brain/<id>/.system_generated/logs/transcript.jsonl`, home `~/.gemini/antigravity-cli` (no variable exists; config `agents.agy.root`) | per-conversation dir | `annotations/<id>.pbtxt` `title:` (octal-escaped UTF-8) | `agy --conversation <id>` | `agy -i <prompt>` |
+| Antigravity CLI | `<home>/brain/<id>/.system_generated/logs/transcript.jsonl`, home `~/.gemini/antigravity-cli` (no variable exists; config `agents.agy.root`) | per-conversation dir | `annotations/<id>.pbtxt` `title:` (octal-escaped UTF-8), else summary DB `title`, else first prompt; folder from `<home>/conversation_summaries.db`, else `<home>/history.jsonl` (see the Antigravity decision) | `agy --conversation <id>` | `agy -i <prompt>` |
 
 - **Antigravity facts checked on 2026-12-09 (agy 1.5.26, Windows)**: `agy --help` lists
   `--conversation <id>` (resume) and `-i`/`--prompt-interactive` (start with a prompt and stay
@@ -83,12 +83,65 @@ formats is officially documented, hence fixtures (Constitution III).
   key `agents.agy.root` is the only way to point it elsewhere (also used by fixtures). The
   store has both `brain/` and `conversations/`, and the changelog mentions a changed default
   location for conversations, so **phase 1 starts with a store-layout spike**: confirm which
-  directory holds transcripts and titles on each OS and record a fixture per layout. Fallback
-  if the layout differs by version: the adapter supports both layouts, chosen by what exists.
+  directory holds transcripts and titles on each OS and record a fixture per layout. (Superseded by the spike and the decision below: only
+  conversations with `transcript.jsonl` are listed.)
+- **Antigravity store-layout spike (T008), Windows, agy 1.5.27, 2026-12-09** (read-only;
+  counts from the owner's store, no content copied):
+  - `agy conversations list` counts 721 saved conversations: `conversations/<id>.db` (535,
+    SQLite: `steps`, `gen_metadata`, … with protobuf blobs; the current format) and
+    `conversations/<id>.pb` (187, protobuf; older, last written 2026-07). This is the agent's
+    own store.
+  - `brain/<id>/.system_generated/logs/transcript.jsonl` exists for 485 of them only. It is a
+    derived JSONL log (records `USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC`, `SYSTEM_MESSAGE`,
+    …; fields `step_index`, `source`, `type`, `status`, `created_at` as `MM/DD/YYYY hh:mm:ss`,
+    `content`). Missing for all `.pb` conversations and for 50 `.db` ones (44 top-level), so
+    an adapter reading only transcripts lists roughly 400 of about 700 top-level conversations.
+  - Titles: `annotations/<id>.pbtxt` holds one field, `title: "…"` (octal-escaped UTF-8), for
+    698 ids including most without a transcript.
+  - Folder: not in the transcript. `history.jsonl` (`conversationId`, `display`, `timestamp`
+    ms, `workspace`) covers 246 of the 485 (it starts 2026-05). `conversation_summaries.db`
+    (SQLite: `title`, `preview`, `workspace_uris` as `file://` URIs, `parent_conversation_id`,
+    `nesting_depth`, `agent_name`, `last_modified_time`; table `conversation_parents`) covers
+    nearly all.
+  - Sub-agents: 79 transcripts start with `SYSTEM_MESSAGE` from `SYSTEM` whose content has
+    `[Message] timestamp=… sender=…`; the summary DB also marks them with
+    `parent_conversation_id` / `nesting_depth` / `conversation_parents`.
+  - Skill folder: the owner's working personal skills are in `~/.gemini/config/skills/`, which
+    is **outside** the home `~/.gemini/antigravity-cli`. The binary also names `.agents/skills`,
+    `.agent/skills`, `.gemini/skills`, `.claude/skills`, `.codex/skills` (likely workspace
+    discovery; unverified).
+  - Still to check: macOS and Linux layouts.
+- **Antigravity decision (owner, 2026-12-09, after the spike)**: list only conversations that
+  have `transcript.jsonl`; the older `.pb` format and `.db` conversations without a transcript
+  are not listed (their content cannot be read: the `.pb` files are compressed or encrypted,
+  and the `.db` steps are undocumented protobuf; 20 of the 50 such `.db` files were empty).
+  Title from `annotations/<id>.pbtxt`, falling back to the summary DB `title` and then the
+  first prompt. Folder and sub-agent marks come from `<home>/conversation_summaries.db`: first
+  `file://` URI of `workspace_uris` as the folder; sub-agent if `parent_conversation_id` is
+  set, `nesting_depth` > 0, `agent_name` is set, or the id is in `conversation_parents`; plus
+  the transcript rule above. `<home>/history.jsonl` `workspace` is the folder fallback when
+  the DB has none.
+  - **Read-only access**: the summary DB is in WAL mode and open while agy runs; opening it,
+    even read-only, takes locks in its `-shm` file. The adapter therefore never opens the
+    original with SQLite. Change check: size and mtime of the DB and its `-wal`, plus the DB
+    header change counter (bytes 24–27) and the WAL header salts (bytes 16–23), read as plain
+    bytes, which takes no SQLite lock. On a change, during the background refresh (R3, not
+    before the first frame), it copies both files into a temporary folder in the cache dir,
+    re-reads the sources' sizes, mtimes and header bytes, and copies again (up to three tries)
+    if they moved; then it opens the copy, runs `PRAGMA quick_check` and the queries, and only
+    if all succeed renames the folder over the previous snapshot. Any failure keeps the
+    previous snapshot and counts a warning. The copy is never opened with `immutable=1`
+    (that would ignore the WAL). When the source DB is gone the snapshot is deleted
+    (Constitution II, V).
+  - **Alternative rejected**: decoding `.db` step protobufs (no schema; silent breakage on
+    agy updates); text files only (no folder for about half the conversations, so resume
+    would open in the home folder).
 - **Home resolution**: config `agents.<id>.root`, then the agent's own variable, then the
-  default (Constitution: environment overrides before defaults). Session stores and the skill
-  folder are derived from the resolved home, so a user who moved an agent with its variable
-  needs no extra configuration (quickstart 24).
+  default (Constitution: environment overrides before defaults). Session stores are derived
+  from the resolved home, so a user who moved an agent with its variable needs no extra
+  configuration (quickstart 24). The skill folder follows its own rule (data-model
+  `AgentSpec.skill_dir`, R9): under the home for Claude Code and Codex, outside it for
+  Antigravity.
 - **Rationale for the table**: these locations and commands come from the owner's prototype;
   none is officially documented, which is why fixtures and the drift job exist
   (Constitution III, R12).
@@ -117,8 +170,9 @@ formats is officially documented, hence fixtures (Constitution III).
   Codex syncs history natively, and third-party sync tools differ in layout and path rewriting
   (claude-code-sync, claude-session-sync, codex-claude-transfer, codexSync, …), so the tool
   assumes none. The prototype's cross-OS path mapping is not ported.
-- **Sub-agents**: Claude `agent-*`, Antigravity sub-agent conversations (first SYSTEM_MESSAGE
-  matches a sender pattern) are hidden.
+- **Sub-agents**: Claude `agent-*` and `<id>/subagents/`, Codex `session_meta.source.subagent`,
+  Antigravity conversations whose first record is a `SYSTEM_MESSAGE` with `sender=` or that
+  the summary DB marks as children (Antigravity decision above) are hidden.
 - **Next adapters**: Gemini CLI, OpenCode (both appear in comparable tools); out of v1.
 - **Alternatives considered**: reading the agents' own indexes only (Codex SQLite,
   `session_index.jsonl`) — not available for every agent and may lag the transcript files;
@@ -215,10 +269,10 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Decision**: Optional. One `SKILL.md` (Agent Skills format) that calls the CLI's `--json`
   commands so an agent can find past sessions on request ("the Codex session about login").
   Relay does not depend on it. `agent-relay skill install` copies it into each detected agent's
-  user skill folder, derived from the resolved agent home: `<claude home>/skills/`,
-  `<codex home>/skills/`, and for Antigravity the skill folder confirmed by the phase-1 store
-  spike (the prototype used `~/.gemini/config/skills/`, which recent versions may have moved
-  under the Antigravity home) — as `agent-relay/` with a marker file recording the hash of each
+  user skill folder (data-model `AgentSpec.skill_dir`): `<claude home>/skills/`,
+  `<codex home>/skills/`, and for Antigravity `~/.gemini/config/skills/`, which is not under its
+  home (store spike, R5; still to confirm on macOS and Linux) — each overridable by config
+  `agents.<id>.skills` — as `agent-relay/` with a marker file recording the hash of each
   file written. It writes only into an absent folder, or upgrades a folder whose marker
   matches and whose files are unchanged; anything else is left untouched and reported. MCP
   server (`agent-relay mcp`, stdio) is a follow-up after v1 exposing the same commands.

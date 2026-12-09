@@ -4,7 +4,7 @@ All entities are in-memory structures in `relay-core`. Persisted files, and noth
 
 | Where | What | Constitution |
 |-------|------|--------------|
-| cache dir | `IndexEntry`, `BriefCache`, Antigravity title cache — derived only from agent stores | V |
+| cache dir | `IndexEntry`, `BriefCache`, Antigravity title cache and summary-DB copy — derived only from agent stores | V |
 | state dir | `TerminalTheme`, `LaunchStats` — small records that are not agent data and contain no transcript text | V covers caches only; these are not caches |
 | config dir | `config.toml`, written only by the user | — |
 | agent stores | Claude relocation copy when a session's recorded folder is gone (R5); optional skill folder on `skill install` (R9) | II (the copy is its MAY clause; the skill folder is not an agent file) |
@@ -25,7 +25,8 @@ new variants with an adapter.
 |-------|------|-------|
 | id | AgentId | |
 | display_name | string | "Claude Code", "Codex", "Antigravity" |
-| home | path | the agent's home: config `agents.<id>.root`, else its environment variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`; Antigravity has none), else the default (`~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`). Session stores and the skill folder are found relative to it (research R5, R9) |
+| home | path | the agent's home: config `agents.<id>.root`, else its environment variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`; Antigravity has none), else the default (`~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`). Session stores are found relative to it (research R5) |
+| skill_dir | path | user skill folder: config `agents.<id>.skills`, else `<home>/skills` for Claude Code and Codex, `~/.gemini/config/skills` for Antigravity (not under its home; research R9) |
 | installed | bool | executable found on PATH (or configured command resolves) |
 | resume_cmd | template | e.g. `claude --resume {id}`; config-overridable |
 | start_cmd | template | start with the relay opening message, e.g. `codex {prompt}`; `{name}` = "relay: <title>" for agents that accept a session name (Claude `-n`), with the title masked and cut to 100 characters, the same rules as the opening message (FR-018); config-overridable |
@@ -41,7 +42,7 @@ new variants with an adapter.
 | agent | AgentId | |
 | id | string | non-empty; unique per agent after de-duplication |
 | title | string | first non-empty of: agent title store → first cleaned user prompt → "(untitled)"; single line |
-| cwd | path? | project folder as recorded; `cwd_exists` computed at launch |
+| cwd | path? | project folder as recorded (Antigravity: summary DB, else `history.jsonl`; research R5); `cwd_exists` computed at launch |
 | first_at / last_at | timestamp | last_at = time of last user or assistant message (not file mtime) |
 | user_turns | u32 | count of real user prompts (commands/system injections excluded) |
 | user_texts | Vec<string> | cleaned user messages, each cut to its first 2,000 chars; search only (FR-003, research R13) |
@@ -115,7 +116,9 @@ State: `Composed → Launched` (no persistence; dry-run prints `command`).
 `cache_dir/index-v{N}.bin` — map transcript path → { size, mtime_ns, parse
 offset (for append-only tail parsing), Session snapshot incl. `user_texts` }. Bumping N
 invalidates.
-Atomic write (temp + rename).
+Atomic write (temp + rename). For Antigravity the folder, title and sub-agent mark also depend
+on the summary snapshot and the annotation file; a new snapshot or a changed annotation
+re-derives those fields for the affected entries without re-parsing the transcript.
 
 ## BriefCache (persisted)
 
@@ -125,6 +128,13 @@ Atomic write (temp + rename).
 
 `cache_dir/titles-agy.bin` — pbtxt path → (size, mtime_ns, title). Rebuilt
 lazily; entries for deleted files dropped.
+
+## Antigravity summary snapshot (persisted)
+
+`cache_dir/agy-summaries/` — copy of the Antigravity `<home>/conversation_summaries.db` and its
+`-wal`, plus `source.json` with the sources' sizes, mtimes, DB change counter and WAL salts.
+Replaced only by a validated copy (temp folder, recheck, `quick_check`, rename); deleted when
+the source is gone; the original is never opened with SQLite (research R5, Constitution II).
 
 ## TerminalTheme (persisted, state dir)
 

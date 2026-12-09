@@ -19,7 +19,7 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 1. **Detect** — `agent-relay doctor` lists each installed agent with a session count > 0 and
    0 warnings on fixtures. (FR-001)
 2. **List** — `agent-relay list --json --limit 5` returns sessions from more than one agent,
-   newest first; on real sessions, ids match what each agent's own picker shows; the JSON matches the shape in
+   newest first; on real sessions, ids match what each agent's own picker shows, except that for Antigravity only conversations with a readable transcript are listed (research R5); the JSON matches the shape in
    the CLI contract. On the fixture with a sub-agent transcript, that transcript is not listed
    as a session. (FR-002, FR-010)
 3. **TUI budget** — run `agent-relay` twice on the 1,000-session corpus; after the second run
@@ -135,7 +135,7 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 24. **Agent location variables** — move a Claude store and a Codex store to other folders and
     set `CLAUDE_CONFIG_DIR` and `CODEX_HOME` to them, with no `agents.*.root` in config: `doctor`
     shows those roots and the same session counts; `skill install --dry-run` names
-    `<CLAUDE_CONFIG_DIR>/skills` and `<CODEX_HOME>/skills`. Then set `agents.codex.root`: it
+    `<CLAUDE_CONFIG_DIR>/skills`, `<CODEX_HOME>/skills` and `~/.gemini/config/skills`; with `agents.agy.skills` set it names that folder instead. Then set `agents.codex.root`: it
     wins over `CODEX_HOME`. (FR-001, Story 4, Constitution platform rules)
 
 SC-006 (format changes caught before users report them) is measured over releases from the

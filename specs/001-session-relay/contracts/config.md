@@ -36,6 +36,7 @@ resume = "codex resume {id}"
 [agents.agy]
 art = "~/my-art/agy.frames"   # user-supplied frames file or .svg outline
 # root = "~/.gemini/antigravity-cli"   # Antigravity has no location variable; this key is the only override
+# skills = "~/.gemini/config/skills"   # skill folder for `skill install`; Claude Code and Codex default to <home>/skills
 
 [keys]                       # defaults and meanings: contracts/keys.md
 resume = "enter"

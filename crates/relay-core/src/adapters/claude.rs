@@ -289,6 +289,164 @@ fn claude_file(entry: &std::fs::DirEntry) -> Option<Found> {
     found_entry(id, entry)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Relocation {
+    InPlace,
+    Copied(std::path::PathBuf),
+    Updated(std::path::PathBuf),
+}
+
+#[derive(Debug)]
+pub enum RelocationError {
+    Diverged,
+    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for RelocationError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// Makes the chosen transcript available in the fallback folder's Claude project.
+pub fn relocate(
+    session: &Session,
+    store: &Path,
+    fallback: &Path,
+    cache: &Path,
+) -> Result<Relocation, RelocationError> {
+    use std::{fs, io};
+
+    if session.diverged {
+        return Err(RelocationError::Diverged);
+    }
+    if session.id.is_empty()
+        || !session
+            .id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err(
+            io::Error::new(io::ErrorKind::InvalidInput, "invalid Claude session ID").into(),
+        );
+    }
+    // Serialize relay copies without creating a lock file in the agent's store.
+    fs::create_dir_all(cache)?;
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(cache.join("claude-relocation.lock"))?;
+    lock.try_lock().map_err(io::Error::from)?;
+
+    let slug: String = fallback
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    let project = store.join("projects").join(slug);
+    let destination = project.join(format!("{}.jsonl", session.id));
+    let source = &session.transcript;
+    let before = fs::metadata(source)?;
+    let existing = destination_metadata(&destination)?;
+    if let Some(target) = &existing {
+        if !crate::index::same_bytes(
+            fs::File::open(&destination)?,
+            fs::File::open(source)?,
+            target.len().min(before.len()),
+        )? {
+            return Err(RelocationError::Diverged);
+        }
+        if target.len() >= before.len() {
+            return Ok(Relocation::InPlace);
+        }
+    }
+
+    fs::create_dir_all(&project)?;
+    let mut staged = tempfile::NamedTempFile::new_in(&project)?;
+    let mut input = fs::File::open(source)?;
+    let bytes = io::copy(&mut input, &mut staged)?;
+    let after = input.metadata()?;
+    if bytes != before.len()
+        || after.len() != before.len()
+        || after.modified()? != before.modified()?
+    {
+        return Err(io::Error::other("Claude transcript changed during the copy").into());
+    }
+    if let Some(target) = existing {
+        extend_prefix(&destination, staged.as_file_mut(), &target, bytes)?;
+        Ok(Relocation::Updated(destination))
+    } else {
+        // If another process creates the destination first, leave its file intact.
+        staged
+            .persist_noclobber(&destination)
+            .map_err(|error| error.error)?;
+        Ok(Relocation::Copied(destination))
+    }
+}
+
+fn extend_prefix(
+    path: &Path,
+    staged: &mut std::fs::File,
+    observed: &std::fs::Metadata,
+    size: u64,
+) -> Result<(), RelocationError> {
+    use std::{
+        fs,
+        io::{self, Seek, Write},
+    };
+    let mut options = fs::File::options();
+    options.read(true).append(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        // An already-open writer prevents this open. Keep write and delete sharing disabled
+        // through the append so a live Claude process cannot race it on Windows.
+        options.share_mode(FILE_SHARE_READ);
+    }
+    let mut target = options.open(path)?;
+    target.try_lock().map_err(io::Error::from)?;
+    let unchanged = |metadata: fs::Metadata| {
+        metadata.len() == observed.len() && metadata.modified().ok() == observed.modified().ok()
+    };
+    if !unchanged(target.metadata()?) || !destination_metadata(path)?.is_some_and(unchanged) {
+        return Err(RelocationError::Diverged);
+    }
+    staged.rewind()?;
+    if !crate::index::same_bytes(&mut target, &mut *staged, observed.len())?
+        || !unchanged(target.metadata()?)
+    {
+        return Err(RelocationError::Diverged);
+    }
+    // Adding only the verified suffix preserves existing bytes, even if an external Unix
+    // writer ignores the advisory lock. An interrupted append can be retried as a prefix.
+    io::copy(&mut *staged, &mut target)?;
+    target.flush()?;
+    target.rewind()?;
+    staged.rewind()?;
+    if target.metadata()?.len() != size
+        || !crate::index::same_bytes(&mut target, staged, size)?
+        || target.metadata()?.len() != size
+    {
+        return Err(RelocationError::Diverged);
+    }
+    Ok(())
+}
+
+fn destination_metadata(path: &Path) -> std::io::Result<Option<std::fs::Metadata>> {
+    use std::{fs, io};
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => Ok(Some(metadata)),
+        Ok(_) => Err(io::Error::other(
+            "Claude copy destination is not a regular file",
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

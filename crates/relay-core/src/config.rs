@@ -67,6 +67,15 @@ impl Env {
     pub fn var(&self, key: &str) -> Option<&str> {
         self.vars
             .get(key)
+            .or_else(|| {
+                if self.os == Os::Windows {
+                    self.vars
+                        .iter()
+                        .find_map(|(name, value)| name.eq_ignore_ascii_case(key).then_some(value))
+                } else {
+                    None
+                }
+            })
             .map(String::as_str)
             .filter(|v| !v.is_empty())
     }
@@ -86,7 +95,7 @@ impl Env {
     pub fn which(&self, program: &str) -> Option<PathBuf> {
         let candidate = Path::new(program);
         if candidate.components().count() > 1 {
-            return candidate.is_file().then(|| candidate.to_path_buf());
+            return is_executable(candidate).then(|| candidate.to_path_buf());
         }
         let sep = if self.os == Os::Windows { ';' } else { ':' };
         let exts: Vec<String> = if self.os == Os::Windows {
@@ -523,8 +532,57 @@ fn defaults(id: AgentId) -> AgentDefaults {
 }
 
 /// First word of a command template: the program whose presence makes the agent "installed".
-fn program_of(template: &str) -> &str {
-    template.split_whitespace().next().unwrap_or("")
+pub(crate) fn command_args(template: &str, os: Os) -> Option<Vec<String>> {
+    let mut words = if os == Os::Windows {
+        windows_command_args(template)?
+    } else {
+        shlex::split(template)?
+    };
+    if words.first().is_some_and(|word| word == "&") {
+        words.remove(0);
+    }
+    (!words.is_empty()).then_some(words)
+}
+
+fn windows_command_args(template: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut chars = template.chars().peekable();
+    while chars.peek().is_some() {
+        if chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+            continue;
+        }
+        let mut word = String::new();
+        let mut quote = None;
+        while let Some(c) = chars.next() {
+            match quote {
+                Some(delimiter) if c == delimiter => {
+                    if chars.peek() == Some(&delimiter) {
+                        chars.next();
+                        word.push(delimiter);
+                    } else {
+                        quote = None;
+                    }
+                }
+                None if c.is_whitespace() => break,
+                None if matches!(c, '\'' | '"') => quote = Some(c),
+                _ => word.push(c),
+            }
+        }
+        if quote.is_some() {
+            return None;
+        }
+        words.push(word);
+    }
+    Some(words)
+}
+
+pub fn agent_installed(agent: &AgentSpec, env: &Env) -> bool {
+    let command = command_args(&agent.resume_cmd, env.os);
+    let program = command
+        .as_ref()
+        .map_or(defaults(agent.id).program, |args| args[0].as_str());
+    env.which(program).is_some()
 }
 
 impl Config {
@@ -677,9 +735,21 @@ impl Config {
         cfg
     }
 
-    /// The enabled agents, built from defaults merged with `[agents.<id>]`, in built-in order
-    /// (data-model `AgentSpec`).
     pub fn agents(&self, env: &Env) -> Vec<AgentSpec> {
+        let mut agents = self.configured_agents(env);
+        for agent in &mut agents {
+            agent.installed = agent_installed(agent, env);
+            agent.skill_installed = agent
+                .skill_dir
+                .join("agent-relay")
+                .join("SKILL.md")
+                .is_file();
+        }
+        agents
+    }
+
+    /// The enabled agents in built-in order, before probing executables and skill folders.
+    pub fn configured_agents(&self, env: &Env) -> Vec<AgentSpec> {
         AgentId::ALL
             .into_iter()
             .filter_map(|id| {
@@ -703,17 +773,11 @@ impl Config {
                             None => home.join("skills"),
                         });
                 let resume_cmd = c.resume.clone().unwrap_or_else(|| d.resume.into());
-                let program = program_of(&resume_cmd).to_string();
-                let program = if program.is_empty() {
-                    d.program.to_string()
-                } else {
-                    program
-                };
                 Some(AgentSpec {
                     id,
                     display_name: id.display_name().into(),
-                    installed: env.which(&program).is_some(),
-                    skill_installed: skill_dir.join("agent-relay").join("SKILL.md").is_file(),
+                    installed: false,
+                    skill_installed: false,
                     home,
                     skill_dir,
                     start_cmd: c.start.clone().unwrap_or_else(|| d.start.into()),

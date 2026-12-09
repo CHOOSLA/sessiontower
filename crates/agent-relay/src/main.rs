@@ -2,6 +2,7 @@
 //! specs/001-session-relay/contracts/cli.md; exit code 2 is left to clap for usage errors.
 
 mod cmd;
+mod tui;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -19,6 +20,9 @@ pub struct Cli {
 
     #[command(subcommand)]
     pub command: Option<Command>,
+
+    #[arg(long, hide = true, value_name = "SCRIPT")]
+    pub bench: Option<PathBuf>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -47,7 +51,7 @@ pub enum Command {
     /// Sessions newest first.
     List {
         #[arg(long = "agent", value_name = "A")]
-        agents: Vec<String>,
+        agents: Vec<relay_core::model::AgentId>,
         #[arg(long, value_name = "N")]
         limit: Option<usize>,
         #[arg(long, value_name = "PATH")]
@@ -59,7 +63,7 @@ pub enum Command {
     Search {
         query: String,
         #[arg(long = "agent", value_name = "A")]
-        agents: Vec<String>,
+        agents: Vec<relay_core::model::AgentId>,
         #[arg(long, value_name = "N")]
         limit: Option<usize>,
         #[arg(long)]
@@ -146,6 +150,7 @@ pub enum SkillAction {
 }
 
 fn main() -> ExitCode {
+    let started = std::time::Instant::now();
     let cli = Cli::parse();
-    cmd::run(cli)
+    cmd::run(cli, started)
 }

@@ -4,7 +4,7 @@ All entities are in-memory structures in `relay-core`. Persisted files, and noth
 
 | Where | What | Constitution |
 |-------|------|--------------|
-| cache dir | `IndexEntry`, `BriefCache`, Antigravity title cache and summary-DB copy — derived only from agent stores | V |
+| cache dir | `IndexEntry`, `BriefCache`, Antigravity title cache and summary-DB copy — derived only from agent stores. The empty `claude-relocation.lock` serializes copy operations across relay processes. | V |
 | state dir | `TerminalTheme`, `LaunchStats` — small records that are not agent data and contain no transcript text | V covers caches only; these are not caches |
 | config dir | `config.toml`, written only by the user | — |
 | agent stores | Claude relocation copy when a session's recorded folder is gone (R5); optional skill folder on `skill install` (R9) | II (the copy is its MAY clause; the skill folder is not an agent file) |

@@ -174,6 +174,10 @@ formats is officially documented, hence fixtures (Constitution III).
   Claude appends to the file it resumes, so after a relocated resume the home copy is the
   longest file and, by the rule below, becomes the session (prototype `prepare_claude`,
   Constitution II).
+  The older copy is extended with the verified missing suffix without overwriting its
+  existing bytes. Windows excludes other writers for the extension. On Unix the lock
+  is advisory. If an agent writes without locking and the resulting file differs from the
+  staged source, resume is refused and the existing bytes are kept.
 - **Duplicates**: the same id can appear more than once on one machine (e.g. a Claude session
   resumed from another folder, or the relocated copy above). If every file is a byte prefix of
   the longest one, the longest is the session and the others are earlier snapshots. If two

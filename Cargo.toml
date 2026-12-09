@@ -28,6 +28,8 @@ crossterm = "0.29"
 ratatui = "0.30"
 insta = { version = "1", features = ["yaml"] }
 assert_cmd = "2"
+shlex = "2"
+time = "0.3"
 tempfile = "3"
 rusqlite = { version = "0.43", features = ["bundled"] }
 

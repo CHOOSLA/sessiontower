@@ -10,11 +10,14 @@ dependencies = [
  "clap",
  "crossterm",
  "insta",
+ "libc",
  "ratatui",
  "relay-core",
  "serde",
  "serde_json",
  "tempfile",
+ "time",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1605,6 +1608,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "shlex",
  "sys-locale",
  "tempfile",
  "toml",

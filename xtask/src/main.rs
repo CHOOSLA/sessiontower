@@ -1,6 +1,7 @@
 //! `cargo xtask <task>`: repository chores that are not part of the shipped binary.
 
 mod anonymize;
+mod budget;
 mod corpus;
 
 use std::process::ExitCode;
@@ -17,7 +18,8 @@ fn main() -> ExitCode {
     let result = match task.as_str() {
         "anonymize" => anonymize::run(rest),
         "corpus" => corpus::run(rest).map_err(|e| e.to_string()),
-        "budget" => Err(format!("{task}: not implemented yet")),
+        "budget" if rest.is_empty() => budget::run().map_err(|e| e.to_string()),
+        "budget" => Err("budget does not take options".into()),
         // Stays green until the real check lands with the Korean translation.
         "ftl-check" => Ok(()),
         _ => {

@@ -10,8 +10,73 @@ pub mod search;
 pub mod show;
 pub mod skill;
 
-use crate::{Cli, Command};
+use crate::{AfterExit, Cli, Command, GlobalOpts};
+use relay_core::{
+    config::{self, Config, Env},
+    i18n::I18n,
+    index::{Index, Refresh},
+    model::AgentSpec,
+};
 use std::process::ExitCode;
+use std::time::Instant;
+
+pub(crate) struct Context {
+    pub env: Env,
+    pub config: Config,
+    pub paths: config::Paths,
+    pub agents: Vec<AgentSpec>,
+    pub lang: I18n,
+}
+
+impl Context {
+    fn new(global: &GlobalOpts) -> Self {
+        let env = Env::from_process();
+        let paths = config::paths(&env);
+        let mut config = Config::load(&env);
+        if let Some(after_exit) = global.after_exit {
+            config.launch.after_exit = match after_exit {
+                AfterExit::Shell => config::AfterExit::Shell,
+                AfterExit::Close => config::AfterExit::Close,
+            };
+        }
+        let agents = config.configured_agents(&env);
+        let lang = I18n::detect(global.lang.as_deref(), &config.ui.language);
+        Context {
+            env,
+            config,
+            paths,
+            agents,
+            lang,
+        }
+    }
+
+    pub fn refresh(&self) -> Refresh {
+        let mut index = Index::load(&self.paths.cache);
+        refresh_index(&mut index, &self.agents, &self.paths.cache)
+    }
+
+    pub fn error(&self, status: u8, code: &str, message: &str, json: bool) -> ExitCode {
+        if json {
+            eprintln!(
+                "{}",
+                serde_json::json!({"error": {"code":code, "message":message}})
+            );
+        } else {
+            eprintln!("{message}");
+        }
+        ExitCode::from(status)
+    }
+}
+
+pub(crate) fn refresh_index(
+    index: &mut Index,
+    agents: &[AgentSpec],
+    cache: &std::path::Path,
+) -> Refresh {
+    let result = index.refresh(agents, cache);
+    let _ = index.save(cache);
+    result
+}
 
 /// Placeholder used until a command is implemented.
 pub(crate) fn not_implemented(name: &str) -> ExitCode {
@@ -19,17 +84,31 @@ pub(crate) fn not_implemented(name: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
-pub fn run(cli: Cli) -> ExitCode {
+pub fn run(cli: Cli, started: Instant) -> ExitCode {
+    let context = Context::new(&cli.global);
+    if cli.bench.is_some() && cli.command.is_some() {
+        return context.error(2, "usage", &context.lang.t("bench-with-command"), false);
+    }
     match cli.command {
-        None => not_implemented("tui"),
-        Some(Command::List { .. }) => list::run(),
-        Some(Command::Search { .. }) => search::run(),
+        None => crate::tui::run(&context, cli.bench.as_deref(), started),
+        Some(Command::List {
+            agents,
+            limit,
+            cwd,
+            json,
+        }) => list::run(&context, &agents, limit, cwd, json),
+        Some(Command::Search {
+            query,
+            agents,
+            limit,
+            json,
+        }) => search::run(&context, &query, &agents, limit, json),
         Some(Command::Show { .. }) => show::run(),
-        Some(Command::Resume { .. }) => resume::run(),
+        Some(Command::Resume { reference, print }) => resume::run(&context, &reference, print),
         Some(Command::Relay { .. }) => relay::run(),
         Some(Command::New { .. }) => new::run(),
         Some(Command::Integrate { .. }) => integrate::run(),
         Some(Command::Skill { .. }) => skill::run(),
-        Some(Command::Doctor { .. }) => doctor::run(),
+        Some(Command::Doctor { json }) => doctor::run(&context, json),
     }
 }

@@ -10,7 +10,8 @@ pub const MASK: &str = "[secret masked]";
 /// Whole-match patterns: the full match is a secret.
 const WHOLE: &[&str] = &[
     // PEM private key blocks, any key type.
-    r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+    // Indexed user messages may end before the closing marker.
+    r"(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)",
     r"\bsk-ant-[A-Za-z0-9_-]{20,}",
     r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}",
     r"\bgh[pousr]_[A-Za-z0-9]{36,}",
@@ -26,8 +27,8 @@ const WHOLE: &[&str] = &[
 const BEARER: &str = r"(?i)(authorization\s*:\s*bearer\s+)([A-Za-z0-9._~+/=-]{8,})";
 
 /// `name = value`, `name: value` and `"name": "value"` where the name mentions a credential:
-/// group 1 (name and separator) is kept, group 2 is the secret.
-const ASSIGNMENT: &str = r#"(?i)(\b[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api_key|apikey)[A-Za-z0-9_.-]*"?\s*[:=]\s*"?)([^\s"',;]{4,})"#;
+/// Preserve the assignment and surrounding quotes while masking the complete value.
+const ASSIGNMENT: &str = r#"(?i)(\b[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api_key|apikey)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s"',;]{4,}))"#;
 
 /// Values next to a credential-like name that are not secrets.
 fn is_plain_value(v: &str) -> bool {
@@ -91,11 +92,18 @@ impl Masker {
 
         if self.assignment.is_match(&out) {
             let replaced = self.assignment.replace_all(&out, |c: &Captures| {
-                if is_plain_value(&c[2]) {
+                let (quote, value) = if let Some(value) = c.get(2) {
+                    ("\"", value.as_str())
+                } else if let Some(value) = c.get(3) {
+                    ("'", value.as_str())
+                } else {
+                    ("", &c[4])
+                };
+                if is_plain_value(value) {
                     c[0].to_string()
                 } else {
                     count += 1;
-                    format!("{}{MASK}", &c[1])
+                    format!("{}{quote}{MASK}{quote}", &c[1])
                 }
             });
             out = Cow::Owned(replaced.into_owned());

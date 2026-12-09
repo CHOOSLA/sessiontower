@@ -1,0 +1,95 @@
+use relay_core::{config, model::AgentId, state::LaunchStats};
+use serde_json::Value;
+use std::{
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+pub fn run() -> Result<(), Box<dyn Error>> {
+    let binary = build_release()?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path();
+    let corpus = path.join("corpus");
+    crate::corpus::run(&["--out".into(), corpus.to_string_lossy().into_owned()])?;
+    let config_path = path.join("config.toml");
+    let mut contents = String::new();
+    for agent in AgentId::ALL {
+        let root = serde_json::to_string(&corpus.join(agent.as_str()))?;
+        contents.push_str(&format!("[agents.{agent}]\nroot = {root}\n"));
+    }
+    fs::write(&config_path, contents)?;
+    let cold = path.join("cold.txt");
+    let warm = path.join("warm.txt");
+    let actions = "filter corpus\nmove down\nwait refresh\nwait 5500\nquit\n";
+    fs::write(&cold, format!("open\n{actions}"))?;
+    fs::write(&warm, format!("open\nexpect-cached 1000\n{actions}"))?;
+    let state = config::paths(
+        &config::Env::from_process()
+            .with_var("XDG_STATE_HOME", &path.join("state").to_string_lossy())
+            .with_var("LOCALAPPDATA", &path.join("local").to_string_lossy()),
+    )
+    .state;
+    for (label, script) in [("cold", cold), ("warm", warm)] {
+        let status = command(&binary, path, &config_path)
+            .arg("--bench")
+            .arg(script)
+            .status()?;
+        if !status.success() {
+            return Err(format!("{label} benchmark exited with {status}").into());
+        }
+    }
+    let stats = LaunchStats::read(&state).ok_or("benchmark did not write launch stats")?;
+    let first = stats
+        .first_frame_ms
+        .ok_or("benchmark did not record the first frame")?;
+    let rss = stats
+        .rss_idle_mb
+        .ok_or("benchmark did not record idle RSS")?;
+    println!("Warm first frame: {first:.2} ms. Idle RSS: {rss:.2} MB.");
+    if first > 50.0 || rss >= 30.0 {
+        return Err(
+            "warm first frame must be at most 50 ms and idle RSS must be below 30 MB".into(),
+        );
+    }
+    Ok(())
+}
+
+fn build_release() -> Result<PathBuf, Box<dyn Error>> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args([
+            "build",
+            "--release",
+            "--locked",
+            "-p",
+            "agent-relay",
+            "--message-format=json",
+        ])
+        .stderr(std::process::Stdio::inherit())
+        .output()?;
+    if !output.status.success() {
+        return Err("release benchmark build failed".into());
+    }
+    String::from_utf8(output.stdout)?
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find_map(|event| {
+            (event["reason"] == "compiler-artifact" && event["target"]["name"] == "agent-relay")
+                .then(|| event["executable"].as_str().map(PathBuf::from))
+                .flatten()
+        })
+        .ok_or_else(|| "Cargo did not report the agent-relay executable".into())
+}
+
+fn command(binary: &Path, scratch: &Path, config: &Path) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .current_dir(scratch)
+        .env("AGENT_RELAY_CONFIG", config)
+        .env("XDG_CACHE_HOME", scratch.join("cache"))
+        .env("XDG_STATE_HOME", scratch.join("state"))
+        .env("LOCALAPPDATA", scratch.join("local"));
+    command
+}

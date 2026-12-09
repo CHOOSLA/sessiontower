@@ -234,8 +234,15 @@ fn fingerprint_range(file: &mut File, start: u64, end: u64, mut hash: u64) -> io
     Ok(hash)
 }
 
-fn is_prefix(short: &Path, long: &Path, mut bytes: u64) -> io::Result<bool> {
-    let (mut short, mut long) = (File::open(short)?, File::open(long)?);
+fn is_prefix(short: &Path, long: &Path, bytes: u64) -> io::Result<bool> {
+    same_bytes(File::open(short)?, File::open(long)?, bytes)
+}
+
+pub(crate) fn same_bytes(
+    mut short: impl Read,
+    mut long: impl Read,
+    mut bytes: u64,
+) -> io::Result<bool> {
     let (mut a, mut b) = ([0; 16 * 1024], [0; 16 * 1024]);
     while bytes != 0 {
         let n = bytes.min(a.len() as u64) as usize;

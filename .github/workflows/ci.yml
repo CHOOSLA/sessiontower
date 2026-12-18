@@ -19,6 +19,23 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - uses: EmbarkStudios/cargo-deny-action@v2
+      - name: Card art holds only the renderer and generated art (Constitution VII)
+        # Art is generated from glyphs at run time or read from the user's own file; the
+        # folder may hold only these Rust sources, never images, outlines or bundled assets.
+        run: |
+          set -euo pipefail
+          dir=crates/agent-relay/src/tui/art
+          allowed="font.rs mod.rs render.rs svg.rs"
+          found=$(cd "$dir" && find . -type f | sed 's|^\./||' | sort | tr '\n' ' ' | sed 's/ $//')
+          if [ "$found" != "$allowed" ]; then
+            echo "::error::$dir must hold only: $allowed (found: $found)"
+            exit 1
+          fi
+          # Embedded files, encoded data, or a long run of path data (numbers and commands).
+          if grep -nE 'include_bytes!|include_str!|base64|[-0-9.,A-Za-z ]{120,}' "$dir"/*.rs; then
+            echo "::error::$dir must not embed outlines or assets; art comes from glyphs or user files"
+            exit 1
+          fi
 
   msrv:
     # rust-version in Cargo.toml: rusqlite 0.43 and File::try_lock need 1.89.

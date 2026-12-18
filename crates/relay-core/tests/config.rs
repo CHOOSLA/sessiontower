@@ -234,3 +234,16 @@ fn config_cache_and_state_locations() {
     assert_eq!(p.cache, PathBuf::from("/h/AppData/Local/agent-relay/cache"));
     assert_eq!(p.state, PathBuf::from("/h/AppData/Local/agent-relay/state"));
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_which_skips_files_without_an_extension() {
+    use relay_core::config::{Env, Os};
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("codex"), "#!/bin/sh").unwrap();
+    std::fs::write(dir.path().join("codex.cmd"), "@echo off").unwrap();
+    let env = Env::new("C:/home", Os::Windows)
+        .with_var("PATH", &dir.path().to_string_lossy())
+        .with_var("PATHEXT", ".EXE;.CMD");
+    assert_eq!(env.which("codex"), Some(dir.path().join("codex.cmd")));
+}

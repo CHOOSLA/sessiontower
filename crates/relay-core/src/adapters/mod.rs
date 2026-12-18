@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 /// Each user message kept for search is cut to this many characters (data-model
 /// `Session.user_texts`).
 pub const USER_TEXT_MAX: usize = 2000;
-pub(crate) const TOOL_LINE_MAX: usize = 200;
+pub const TOOL_LINE_MAX: usize = 200;
 
 /// A transcript file found under an agent home.
 #[derive(Debug, Clone, PartialEq, Eq)]

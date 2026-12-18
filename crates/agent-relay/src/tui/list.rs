@@ -53,6 +53,8 @@ pub(super) fn render(frame: &mut Frame, app: &mut App<'_>, area: Rect) {
             "tui-help",
             &[
                 ("resume", keys.get(Action::Resume).to_string().into()),
+                ("relay", keys.get(Action::Relay).to_string().into()),
+                ("new", keys.get(Action::NewSession).to_string().into()),
                 ("folder", keys.get(Action::FolderToggle).to_string().into()),
                 (
                     "preview",

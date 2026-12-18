@@ -86,30 +86,59 @@ impl Context {
                 .t_args(key, &[("reference", terminal_line(&display).into())]);
             self.error(status, code, &message, json)
         };
-        let (agent, id) = match reference.split_once(':') {
-            Some((name, id)) => {
-                let agent = name
-                    .parse::<AgentId>()
-                    .map_err(|_| report(3, "ref_not_found", "resume-not-found"))?;
-                (Some(agent), id)
-            }
-            None => (None, reference),
-        };
-        let matching = sessions.iter().filter(|session| {
-            !id.is_empty()
-                && agent.is_none_or(|agent| session.agent == agent)
-                && session.id.starts_with(id)
-        });
-        let has_exact = matching.clone().any(|session| session.id == id);
-        let mut matches = matching.filter(|session| !has_exact || session.id == id);
-        let session = matches
-            .next()
-            .ok_or_else(|| report(3, "ref_not_found", "resume-not-found"))?;
-        if matches.next().is_some() {
-            return Err(report(4, "ambiguous_ref", "resume-ambiguous"));
+        match lookup(sessions, reference) {
+            Ok(session) => Ok(session),
+            Err(Lookup::NotFound) => Err(report(3, "ref_not_found", "resume-not-found")),
+            Err(Lookup::Ambiguous) => Err(report(4, "ambiguous_ref", "resume-ambiguous")),
         }
-        Ok(session)
     }
+
+    /// Resolves `reference` after rescanning only the store of the agent it names, so an agent
+    /// paging through a transcript does not wait for every store on each page; a bare prefix
+    /// may match any agent and rescans them all.
+    pub fn resolve_fresh(
+        &self,
+        reference: &str,
+        mask: Option<&Masker>,
+        json: bool,
+    ) -> Result<Session, ExitCode> {
+        let only = reference
+            .split_once(':')
+            .and_then(|(name, _)| name.parse::<AgentId>().ok());
+        let mut index = Index::load(&self.paths.cache);
+        let refresh = index.refresh_only(&self.agents, only, &self.paths.cache);
+        let _ = index.save(&self.paths.cache);
+        self.resolve(&refresh.sessions, reference, mask, json)
+            .cloned()
+    }
+}
+
+pub(crate) enum Lookup {
+    NotFound,
+    Ambiguous,
+}
+
+/// `<agent>:<id-or-unique-prefix>` or a bare prefix unique across agents (contracts/cli.md).
+pub(crate) fn lookup<'a>(sessions: &'a [Session], reference: &str) -> Result<&'a Session, Lookup> {
+    let (agent, id) = match reference.split_once(':') {
+        Some((name, id)) => (
+            Some(name.parse::<AgentId>().map_err(|_| Lookup::NotFound)?),
+            id,
+        ),
+        None => (None, reference),
+    };
+    let matching = sessions.iter().filter(|session| {
+        !id.is_empty()
+            && agent.is_none_or(|agent| session.agent == agent)
+            && session.id.starts_with(id)
+    });
+    let has_exact = matching.clone().any(|session| session.id == id);
+    let mut matches = matching.filter(|session| !has_exact || session.id == id);
+    let session = matches.next().ok_or(Lookup::NotFound)?;
+    if matches.next().is_some() {
+        return Err(Lookup::Ambiguous);
+    }
+    Ok(session)
 }
 
 pub(crate) fn refresh_index(
@@ -154,10 +183,27 @@ pub fn run(cli: Cli, started: Instant) -> ExitCode {
             json,
             ..
         }) => show::brief(&context, &reference, last, json),
-        Some(Command::Show { .. }) => not_implemented("show"),
+        Some(Command::Show {
+            reference,
+            transcript: true,
+            page,
+            ..
+        }) => show::transcript(&context, &reference, page),
+        Some(Command::Show {
+            reference,
+            json: true,
+            ..
+        }) => show::json(&context, &reference),
+        Some(Command::Show { .. }) => {
+            context.error(2, "usage", &context.lang.t("show-usage"), false)
+        }
         Some(Command::Resume { reference, print }) => resume::run(&context, &reference, print),
-        Some(Command::Relay { .. }) => relay::run(),
-        Some(Command::New { .. }) => new::run(),
+        Some(Command::Relay {
+            reference,
+            to,
+            print,
+        }) => relay::run(&context, &reference, to, print),
+        Some(Command::New { agent, cwd, print }) => new::run(&context, agent, cwd, print),
         Some(Command::Integrate { .. }) => integrate::run(),
         Some(Command::Skill { .. }) => skill::run(),
         Some(Command::Doctor { json }) => doctor::run(&context, json),

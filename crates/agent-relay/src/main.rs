@@ -96,13 +96,13 @@ pub enum Command {
         #[arg(value_name = "REF")]
         reference: String,
         #[arg(long, value_name = "AGENT")]
-        to: String,
+        to: relay_core::model::AgentId,
         #[arg(long)]
         print: bool,
     },
     /// Start a new session of an agent.
     New {
-        agent: String,
+        agent: relay_core::model::AgentId,
         #[arg(long, value_name = "PATH")]
         cwd: Option<PathBuf>,
         #[arg(long)]

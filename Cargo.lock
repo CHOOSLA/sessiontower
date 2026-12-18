@@ -1601,6 +1601,7 @@ dependencies = [
  "fluent-bundle",
  "fluent-syntax",
  "insta",
+ "libc",
  "nucleo-matcher",
  "postcard",
  "regex",

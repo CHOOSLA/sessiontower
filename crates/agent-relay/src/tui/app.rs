@@ -1,11 +1,16 @@
-use super::{list, memory, preview::Preview};
+use super::{
+    list, memory,
+    picker::{self, Picked, Picker},
+    preview::Preview,
+};
 use crate::cmd::{Context, refresh_index};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::{Terminal, backend::Backend};
 use relay_core::{
     config::{Action, KeySpec, agent_installed},
     index::{Index, Refresh},
-    model::{AgentId, ListScope, Session},
+    launch::{program_available, program_of},
+    model::{AgentId, AgentSpec, ListScope, Session},
     search::{Query, search},
     state::{LaunchStats, now_ms},
 };
@@ -22,8 +27,27 @@ pub(super) const TICK: Duration = Duration::from_millis(25);
 pub(super) enum Outcome {
     Quit,
     Resume(String),
+    Relay { reference: String, to: AgentId },
+    New { agent: AgentId, cwd: PathBuf },
     NoAgents,
 }
+
+/// Which agents can start a relay (`start`) and a new session (`new`), found in the
+/// background after the first frame so opening the picker never waits for a login shell.
+type Availability = Vec<(AgentId, bool, bool)>;
+
+/// Whether an agent can be chosen: its relay command (`relay`) or its new-session command.
+fn installed(found: Availability, relay: bool) -> impl Fn(&AgentSpec) -> bool {
+    move |agent| {
+        found
+            .iter()
+            .find(|(id, _, _)| *id == agent.id)
+            .is_some_and(|(_, start, new)| if relay { *start } else { *new })
+    }
+}
+
+/// Picker art animates at about 30 frames per second.
+const ANIMATION_FRAME: Duration = Duration::from_millis(33);
 
 pub(super) struct Row {
     pub index: usize,
@@ -50,6 +74,10 @@ pub(super) struct App<'a> {
     last_input: Instant,
     sampled_idle: bool,
     stats: LaunchStats,
+    pub picker: Option<Picker>,
+    availability: Option<Availability>,
+    pending_availability: Option<Receiver<Availability>>,
+    last_frame: Instant,
 }
 
 impl<'a> App<'a> {
@@ -77,6 +105,10 @@ impl<'a> App<'a> {
             last_input: Instant::now(),
             sampled_idle: false,
             stats: LaunchStats::default(),
+            picker: None,
+            availability: None,
+            pending_availability: None,
+            last_frame: Instant::now(),
         };
         app.has_warnings = app.sessions.iter().any(|session| session.warnings > 0);
         app.filter_rows();
@@ -103,12 +135,133 @@ impl<'a> App<'a> {
             let _ = tx.send((refresh, ms(started.elapsed()), has_agents));
         });
         self.pending = Some(rx);
+        let (tx, rx) = mpsc::channel();
+        let agents = self.ctx.agents.clone();
+        let env = self.ctx.env.clone();
+        let cwd = self.current_dir.clone();
+        let use_shell = self.ctx.config.launch.use_shell;
+        std::thread::spawn(move || {
+            // Each program is looked up once, though start and new commands usually share it.
+            let mut known: Vec<(String, bool)> = Vec::new();
+            let mut available = |template: &str| {
+                let Some(program) = program_of(template, env.os) else {
+                    return false;
+                };
+                if let Some((_, found)) = known.iter().find(|(p, _)| *p == program) {
+                    return *found;
+                }
+                let found = program_available(&program, &env, &cwd, use_shell);
+                known.push((program, found));
+                found
+            };
+            let found = agents
+                .iter()
+                .map(|agent| {
+                    let start = available(&agent.start_cmd);
+                    let new = available(&agent.new_cmd);
+                    (agent.id, start, new)
+                })
+                .collect();
+            let _ = tx.send(found);
+        });
+        self.pending_availability = Some(rx);
         Ok(())
+    }
+
+    /// Takes the background agent check's answer if it has arrived; never waits for it.
+    fn poll_availability(&mut self) -> bool {
+        if self.availability.is_some() {
+            return false;
+        }
+        let Some(rx) = &self.pending_availability else {
+            return false;
+        };
+        match rx.try_recv() {
+            Ok(found) => self.availability = Some(found),
+            Err(TryRecvError::Empty) => return false,
+            // The check failed: every card stays disabled rather than guessing.
+            Err(TryRecvError::Disconnected) => self.availability = Some(Vec::new()),
+        }
+        self.pending_availability = None;
+        true
+    }
+
+    fn open_picker(&mut self, relay: bool, now: Instant) -> bool {
+        let mode = if relay {
+            let Some(session) = self.selection() else {
+                return false;
+            };
+            picker::Mode::Relay {
+                reference: session.reference(),
+                source: session.agent,
+                title: if session.title == relay_core::model::UNTITLED {
+                    self.ctx.lang.t("untitled")
+                } else {
+                    session.title.clone()
+                },
+            }
+        } else {
+            picker::Mode::New {
+                cwd: self.current_dir.clone(),
+            }
+        };
+        self.poll_availability();
+        let ctx = self.ctx;
+        let art = |id| ctx.config.art(id, &ctx.env);
+        let availability = self.availability.clone();
+        let installed = availability.map(|found| installed(found, relay));
+        self.picker = Some(Picker::new(
+            &ctx.agents,
+            &art,
+            mode,
+            installed.as_ref().map(|f| f as &dyn Fn(&AgentSpec) -> bool),
+            &ctx.lang,
+            now,
+        ));
+        true
+    }
+
+    /// Fills in the cards once the background check answers.
+    fn update_picker(&mut self) -> bool {
+        if !self.poll_availability() {
+            return false;
+        }
+        let Some(relay) = self
+            .picker
+            .as_ref()
+            .map(|p| matches!(p.mode, picker::Mode::Relay { .. }))
+        else {
+            return false;
+        };
+        let ctx = self.ctx;
+        let installed = installed(self.availability.clone().unwrap_or_default(), relay);
+        if let Some(picker) = self.picker.as_mut() {
+            picker.set_installed(&ctx.agents, &installed, &ctx.lang);
+        }
+        true
+    }
+
+    /// Reduce motion: the setting, or the screen-reader mode, which implies it.
+    fn still(&self) -> bool {
+        self.ctx.config.ui.reduce_motion || self.ctx.config.ui.screen_reader
     }
 
     pub fn draw<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> io::Result<()> {
         let started = Instant::now();
         let mut drew_preview = false;
+        if let Some(picker) = self.picker.as_mut() {
+            let still = self.ctx.config.ui.reduce_motion || self.ctx.config.ui.screen_reader;
+            let lang = &self.ctx.lang;
+            terminal
+                .draw(|frame| picker.render(frame, frame.area(), lang, still, started))
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            if let Some(ms) = picker.frame_max_ms {
+                self.stats.animation_frame_max_ms =
+                    Some(self.stats.animation_frame_max_ms.map_or(ms, |m| m.max(ms)));
+            }
+            self.last_frame = Instant::now();
+            return Ok(());
+        }
         terminal
             .draw(|frame| {
                 let (list_area, preview_area) = self.preview.areas(frame.area());
@@ -159,6 +312,13 @@ impl<'a> App<'a> {
             self.stats.rss_idle_mb = memory::rss_mb();
             self.sampled_idle = true;
         }
+        if self.picker.is_some() {
+            let checked = self.update_picker();
+            if checked || (!self.still() && self.last_frame.elapsed() >= ANIMATION_FRAME) {
+                self.draw(terminal)?;
+            }
+            return Ok(None);
+        }
         if self.preview.poll() {
             self.draw(terminal)?;
         }
@@ -197,6 +357,25 @@ impl<'a> App<'a> {
     pub fn key(&mut self, key: KeyEvent, now: Instant) -> (Option<Outcome>, bool) {
         self.last_input = now;
         self.sampled_idle = false;
+        if let Some(picker) = self.picker.as_mut() {
+            let spec = key_spec(key);
+            return match picker.key(key, &self.ctx.config.keys, spec.as_ref()) {
+                Picked::Stay(redraw) => (None, redraw),
+                Picked::Back => {
+                    self.picker = None;
+                    (None, true)
+                }
+                Picked::Quit => (Some(Outcome::Quit), false),
+                Picked::Choose(to) => {
+                    let picker = self.picker.take().expect("picker is open");
+                    let outcome = match picker.mode {
+                        picker::Mode::Relay { reference, .. } => Outcome::Relay { reference, to },
+                        picker::Mode::New { cwd } => Outcome::New { agent: to, cwd },
+                    };
+                    (Some(outcome), false)
+                }
+            };
+        }
         let code = key.code;
         let mods = key.modifiers;
         if code == KeyCode::Char('c') && mods == KeyModifiers::CONTROL {
@@ -244,7 +423,8 @@ impl<'a> App<'a> {
                 self.preview.toggle();
                 return (None, true);
             }
-            Some(_) => return (None, false),
+            Some(Action::Relay) => return (None, self.open_picker(true, now)),
+            Some(Action::NewSession) => return (None, self.open_picker(false, now)),
             None => {}
         }
         if mods == KeyModifiers::ALT && matches!(code, KeyCode::Up | KeyCode::Down) {
@@ -487,5 +667,81 @@ mod tests {
         assert!(buffer(&terminal).contains("distinct preview text"));
         assert_eq!(app.selection().unwrap().id, "preview-id");
         assert!(app.stats.preview_cached_max_ms.is_some());
+    }
+
+    #[test]
+    fn tab_opens_the_relay_picker_and_esc_returns_with_filter_and_selection() {
+        use ratatui::backend::TestBackend;
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::new(dir.path(), Os::current());
+        let config = Config::default();
+        let agents = config.configured_agents(&env);
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config,
+            agents,
+            lang: I18n::new("en"),
+        };
+        let start = Instant::now();
+        let mut app = App::new(&ctx, start);
+        let mut a = Session::new(AgentId::Codex, "aaa", "a.jsonl").unwrap();
+        a.set_title("first login").unwrap();
+        let mut b = Session::new(AgentId::Claude, "bbb", "b.jsonl").unwrap();
+        b.set_title("second login").unwrap();
+        app.sessions = vec![a, b];
+        app.filter_rows();
+        // Every agent installed for this test.
+        app.availability = Some(AgentId::ALL.iter().map(|&id| (id, true, true)).collect());
+        let later = start + Duration::from_secs(1);
+        for ch in "login".chars() {
+            app.key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), later);
+        }
+        app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), later);
+        assert_eq!(app.selection().unwrap().id, "bbb");
+        let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+        assert_eq!(app.key(tab, later), (None, true));
+        assert!(app.picker.is_some());
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        app.draw(&mut terminal).unwrap();
+        assert!(app.stats.animation_frame_max_ms.is_some());
+        // Typed characters do not reach the filter while the picker is open.
+        app.key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE), later);
+        let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+        assert_eq!(app.key(esc, later), (None, true));
+        assert!(app.picker.is_none());
+        assert_eq!(app.filter, "login");
+        assert_eq!(app.selection().unwrap().id, "bbb");
+        // Tab + number = 2 keys (SC-003): card 1 is Codex, the first agent that is not Claude.
+        app.key(tab, later);
+        let (outcome, _) = app.key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE), later);
+        assert_eq!(
+            outcome,
+            Some(Outcome::Relay {
+                reference: "claude:bbb".into(),
+                to: AgentId::Codex
+            })
+        );
+        // Tab + Enter chooses the highlighted first card.
+        app.key(tab, later);
+        let (outcome, _) = app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), later);
+        assert!(matches!(
+            outcome,
+            Some(Outcome::Relay {
+                to: AgentId::Codex,
+                ..
+            })
+        ));
+        // Ctrl+O starts a new session in the current folder.
+        let ctrl_o = KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL);
+        app.key(ctrl_o, later);
+        let (outcome, _) = app.key(KeyEvent::new(KeyCode::Char('3'), KeyModifiers::NONE), later);
+        assert_eq!(
+            outcome,
+            Some(Outcome::New {
+                agent: AgentId::Agy,
+                cwd: app.current_dir.clone()
+            })
+        );
     }
 }

@@ -148,6 +148,13 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                     )
                 );
             }
+            if let Some(frame) = last_launch.animation_frame_max_ms {
+                println!(
+                    "{}",
+                    ctx.lang
+                        .t_args("doctor-picker", &[("frame", format!("{frame:.2}").into())])
+                );
+            }
         }
     }
     let problems = !ctx.config.warnings.is_empty()

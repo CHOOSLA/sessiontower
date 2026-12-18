@@ -58,6 +58,8 @@ pub(super) fn run(ctx: &Context, path: &Path, started: Instant) -> io::Result<Ou
             ("key", "esc") => vec![key(KeyCode::Esc)],
             ("key", "ctrl-d") => vec![KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)],
             ("key", "ctrl-t") => vec![KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL)],
+            ("key", "ctrl-o") => vec![KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL)],
+            ("key", "tab") => vec![key(KeyCode::Tab)],
             ("quit", "") => vec![KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)],
             ("select", reference) => {
                 if !app.select_reference(reference) {

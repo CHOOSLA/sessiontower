@@ -254,6 +254,28 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Interactive runs**: tests ran in non-interactive print mode. In a normal interactive start
   the agent may ask the user once to allow the load command; that prompt belongs to the agent
   and is outside SC-003's count.
+- **Implementation check (2026-12-19, Windows 11, release build, real stores)**: a Claude
+  session of 936 turns (79 user, 679 tool calls, 11 masked secrets) gave 11 pages, the largest
+  19,959 characters, the last ending with the end marker; page 12 gave exit 7. `relay --to
+  codex --print` and `--to claude --print` produced the opening message and the `codex …` /
+  `claude -n 'relay: …' …` lines. With the binary copied to a folder whose path has a space and
+  that is not on PATH, the message quoted the absolute path and added the PowerShell `&` line;
+  running the printed load command with `&` in PowerShell printed page 1 whose footer repeats
+  the quoted path. Each page rescans only the store of the agent named in the reference
+  (≈ 1.8 s here for Claude, ≈ 2.1 s for a bare prefix, which rescans every store), so a page
+  is never older than the conversation file.
+  Still to do by hand: an interactive Tab relay into each target agent (quickstart 6), which
+  needs a person at the terminal.
+- **Known limits found in review (2026-12-19, not fixed in v1)**: Windows PowerShell 5.1 (the
+  fallback when `pwsh` is absent) passes native arguments the legacy way, so the `"` inside the
+  opening message can split it for an `.exe` agent; user command templates must use bare
+  `{prompt}`/`{name}` (inside `"…"` the single quotes no longer protect `$` and backticks); a
+  turn whose text imitates a page footer could make the reading agent stop early. Fixed in
+  the same review: PowerShell's U+201A/U+201B quotes, backslashes under fish, shells outside
+  the sh family and fish (now `/bin/sh`), `.cmd` targets without a shell (refused with a
+  reason), the extensionless npm script found before `.cmd`, lookup shells taking the
+  terminal (own session on Unix), the picker waiting for the agent check, stale pages from
+  the cached index, control characters in tool lines, and art size on large terminals.
 
 ## R7. Launching the agent from the launcher
 

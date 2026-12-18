@@ -99,7 +99,12 @@ impl Env {
         }
         let sep = if self.os == Os::Windows { ';' } else { ':' };
         let exts: Vec<String> = if self.os == Os::Windows {
-            let mut v = vec![String::new()];
+            // Windows cannot start a file without an extension (npm puts an `sh` script named
+            // just `codex` next to `codex.cmd`), so the bare name is tried only when it has one.
+            let mut v = Vec::new();
+            if candidate.extension().is_some() {
+                v.push(String::new());
+            }
             v.extend(
                 self.var("PATHEXT")
                     .unwrap_or(".COM;.EXE;.BAT;.CMD")

@@ -21,6 +21,7 @@ doctor-warning = Configuration warning · { $detail }
 doctor-paths = Cache { $cache } · State { $state }
 doctor-launch = Last launch · first frame { $first } ms · refresh { $refresh } ms · idle RSS { $rss } MB
 doctor-preview = Last preview · first { $first } ms · transcript { $bytes } bytes · cached { $cached } ms
+doctor-picker = Last picker · slowest art frame { $frame } ms
 
 tui-no-agents = No agents or sessions found. Run agent-relay doctor to check the configured locations.
 tui-no-sessions = No sessions to display.
@@ -30,7 +31,7 @@ tui-refresh-failed = The background refresh ended before returning the session l
 tui-all-folders = All folders
 tui-current-folder = Current folder · { $folder }
 tui-filter = Filter    { $query }
-tui-help = ↑/↓ Move · { $resume } Resume · { $folder } Folders · { $preview } Preview · Esc Quit
+tui-help = ↑/↓ Move · { $resume } Resume · { $relay } Relay · { $new } New · { $folder } Folders · { $preview } Preview · Esc Quit
 tui-skipped-records = Some records were skipped. Check agent-relay doctor and update agent-relay.
 tui-time-now = just now
 tui-time-minutes = { $count } min ago
@@ -57,3 +58,37 @@ brief-empty = No turns to preview.
 brief-unavailable = Session preview is unavailable.
 bench-preview-failed = The selected preview did not render.
 bench-preview-timeout = The benchmark timed out waiting for a preview.
+
+# Relay (contracts/cli.md "Relay opening message"). A line may not start with `[` in Fluent,
+# hence { "[" }. relay-opening must stay ≤ 500 characters
+# in every language; the receiving agent answers in this language.
+relay-opening =
+    { "[" }agent-relay] Continue my { $agent } conversation { $identity }.
+    Load it first by running: { $load }
+    It prints the conversation in pages; read every page (each page ends with the command for the next).
+    Then tell me in a few lines what was decided and what is next, and continue from there.
+    If you cannot run the command, say so instead of guessing.
+relay-identity = "{ $title }" ({ $id }, folder: { $folder })
+relay-identity-no-folder = "{ $title }" ({ $id })
+relay-identity-id-only = { $id }
+relay-opening-pwsh = In PowerShell, put & before the quoted path.
+relay-session-name = relay: { $title }
+relay-unsafe-path = This program's path has a character that cannot be quoted safely for every shell. Put agent-relay on PATH and try again.
+relay-too-long = The relay message would be longer than 1,200 characters. Install agent-relay in a shorter path or put it on PATH.
+relay-io = Could not start the agent. { $detail }
+relay-batch-file = Could not start the agent: { $program } is a batch file, which cannot receive this message. Set use_shell = true under [launch], or point the command at the agent's .exe.
+new-folder-missing = The folder { $folder } does not exist.
+show-usage = Choose --brief, --transcript or --json.
+transcript-io = Could not read the session transcript. { $detail }
+transcript-page-range = Page { $page } does not exist; this transcript has { $total } pages.
+picker-relay-title = Relay · { $title }
+picker-new-title = New session · { $folder }
+picker-relay-notice = { $target } will read this conversation (secrets in known formats are masked)
+picker-new-notice = { $agent } starts a new session in { $folder }
+picker-disabled = { $agent } is not installed, so it cannot be chosen.
+picker-none = No agents are enabled.
+picker-checking = Checking which agents are installed…
+picker-checking-card = checking…
+picker-not-installed = not installed
+picker-same-agent = new session
+picker-help = 1–{ $last } Choose · ←/→ Move · Enter Choose · Esc Back

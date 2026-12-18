@@ -14,7 +14,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let corpus = path.join("corpus");
     crate::corpus::run(&["--out".into(), corpus.to_string_lossy().into_owned()])?;
     let config_path = path.join("config.toml");
-    let mut contents = String::new();
+    // No login shell: the picker's agent check must not depend on the runner's profiles.
+    let mut contents = String::from("[launch]\nuse_shell = false\n");
     for agent in AgentId::ALL {
         let root = serde_json::to_string(&corpus.join(agent.as_str()))?;
         contents.push_str(&format!("[agents.{agent}]\nroot = {root}\n"));
@@ -29,7 +30,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     fs::write(
         &warm,
         format!(
-            "open\nexpect-cached 1000\nkey ctrl-t\nwait refresh\nselect {large}\nkey ctrl-t\nwait preview\nselect {alternate}\nselect {large}\nwait preview\nkey ctrl-t\n{actions}"
+            "open\nexpect-cached 1000\nkey ctrl-t\nwait refresh\nselect {large}\nkey ctrl-t\nwait preview\nselect {alternate}\nselect {large}\nwait preview\nkey ctrl-t\nkey tab\nwait 1500\nkey esc\nkey ctrl-o\nwait 500\nkey esc\n{actions}"
         ),
     )?;
     let state = config::paths(
@@ -63,7 +64,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let preview_cached = stats
         .preview_cached_max_ms
         .ok_or("benchmark did not draw a cached preview")?;
+    let frame = stats
+        .animation_frame_max_ms
+        .ok_or("benchmark did not draw the picker art")?;
     println!("Warm first frame: {first:.2} ms. Idle RSS: {rss:.2} MB.");
+    println!("Slowest picker art frame: {frame:.2} ms.");
     println!(
         "First preview ({preview_bytes} bytes): {preview_first:.2} ms. Cached preview: {preview_cached:.2} ms."
     );
@@ -74,6 +79,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         return Err(
             "warm first frame must be at most 50 ms and idle RSS must be below 30 MB".into(),
         );
+    }
+    if frame > 5.0 {
+        return Err("a picker art frame must take at most 5 ms".into());
     }
     if preview_first > 300.0 || preview_cached > 30.0 {
         return Err("first preview must be at most 300 ms and cached preview at most 30 ms".into());

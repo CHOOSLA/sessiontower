@@ -4,7 +4,10 @@ use super::{Context, list::Row};
 use relay_core::{
     brief::{Brief, DEFAULT_TURNS, header, read_tail},
     mask::Masker,
+    model::Session,
+    relay::{BIN_NAME, Bin},
     text::{terminal_line, timestamp},
+    transcript::Transcript,
 };
 use serde_json::json;
 use std::process::ExitCode;
@@ -47,5 +50,71 @@ pub(crate) fn brief(ctx: &Context, reference: &str, last: Option<usize>, json: b
             println!("\n{}", brief.text);
         }
     }
+    ExitCode::SUCCESS
+}
+
+/// `<bin>` as the reading agent should call this tool: the bare name when `agent-relay` on this
+/// process's PATH is this binary, else its absolute path (contracts/cli.md).
+pub(crate) fn footer_bin(ctx: &Context) -> Bin {
+    let Ok(exe) = std::env::current_exe() else {
+        return Bin::bare();
+    };
+    Bin::decide(&exe, ctx.env.which(BIN_NAME).as_deref()).unwrap_or_else(|_| Bin::bare())
+}
+
+fn load(ctx: &Context, reference: &str, json: bool) -> Result<(Session, Transcript), ExitCode> {
+    let Ok(masker) = Masker::new(&ctx.config.extra_secret_patterns) else {
+        return Err(ctx.error(1, "masking_failed", &ctx.lang.t("masking-failed"), json));
+    };
+    let session = ctx.resolve_fresh(reference, Some(&masker), json)?;
+    match Transcript::load(&session, &masker) {
+        Ok(transcript) => Ok((session, transcript)),
+        Err(error) => {
+            let detail = terminal_line(&masker.mask_str(&error.to_string())).into_owned();
+            let message = ctx
+                .lang
+                .t_args("transcript-io", &[("detail", detail.into())]);
+            Err(ctx.error(1, "transcript_io", &message, json))
+        }
+    }
+}
+
+/// `show <ref> --transcript [--page N]`: one page of the versioned page format.
+pub(crate) fn transcript(ctx: &Context, reference: &str, page: Option<usize>) -> ExitCode {
+    let (_, transcript) = match load(ctx, reference, false) {
+        Ok(loaded) => loaded,
+        Err(status) => return status,
+    };
+    let pages = transcript.pages(&footer_bin(ctx).text);
+    let page = page.unwrap_or(1);
+    let Some(text) = page.checked_sub(1).and_then(|i| pages.get(i)) else {
+        let message = ctx.lang.t_args(
+            "transcript-page-range",
+            &[("page", page.into()), ("total", pages.len().into())],
+        );
+        return ctx.error(7, "page_out_of_range", &message, false);
+    };
+    print!("{text}");
+    ExitCode::SUCCESS
+}
+
+/// `show <ref> --json`: the whole cleaned transcript, unpaged.
+pub(crate) fn json(ctx: &Context, reference: &str) -> ExitCode {
+    let (session, transcript) = match load(ctx, reference, true) {
+        Ok(loaded) => loaded,
+        Err(status) => return status,
+    };
+    let Ok(masker) = Masker::new(&ctx.config.extra_secret_patterns) else {
+        return ctx.error(1, "masking_failed", &ctx.lang.t("masking-failed"), true);
+    };
+    let turns: Vec<_> = transcript
+        .turns
+        .iter()
+        .map(|turn| json!({"role":turn.role,"at":timestamp(turn.at),"text":turn.text}))
+        .collect();
+    println!(
+        "{}",
+        json!({"version":1,"session":Row::new(&session, &masker),"turns":turns})
+    );
     ExitCode::SUCCESS
 }

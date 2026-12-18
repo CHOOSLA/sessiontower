@@ -1,10 +1,12 @@
 mod app;
+mod art;
 mod bench;
 mod list;
 mod memory;
+mod picker;
 mod preview;
 
-use crate::cmd::{Context, resume};
+use crate::cmd::{Context, new, relay, resume};
 use crossterm::{
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -39,8 +41,25 @@ pub(crate) fn run(ctx: &Context, script: Option<&Path>, started: Instant) -> Exi
         };
         return ctx.error(status.0, status.1, &ctx.lang.t(status.2), false);
     };
+    if script.is_some() {
+        // A benchmark measures the list and picker; it never starts an agent.
+        return match result {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => ctx.error(
+                1,
+                "terminal_error",
+                &ctx.lang.t_args(
+                    "tui-error",
+                    &[("detail", terminal_line(&error.to_string()).into())],
+                ),
+                false,
+            ),
+        };
+    }
     match result {
         Ok(app::Outcome::Resume(reference)) => resume::run(ctx, &reference, false),
+        Ok(app::Outcome::Relay { reference, to }) => relay::run(ctx, &reference, to, false),
+        Ok(app::Outcome::New { agent, cwd }) => new::start(ctx, agent, &cwd, false),
         Ok(app::Outcome::Quit) => ExitCode::SUCCESS,
         Ok(app::Outcome::NoAgents) => {
             ctx.error(9, "no_agents", &ctx.lang.t("tui-no-agents"), false)

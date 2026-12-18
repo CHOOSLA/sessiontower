@@ -96,9 +96,39 @@ impl Index {
 
     /// Rescans the configured agent homes. Call in the background after displaying warm rows.
     pub fn refresh(&mut self, agents: &[AgentSpec], cache: &Path) -> Refresh {
+        self.refresh_only(agents, None, cache)
+    }
+
+    /// Like `refresh`, but rescans only `only`'s store when given and keeps the other configured
+    /// agents' cached entries as they are (a transcript read needs one agent, not all).
+    pub fn refresh_only(
+        &mut self,
+        agents: &[AgentSpec],
+        only: Option<AgentId>,
+        cache: &Path,
+    ) -> Refresh {
         let mut previous = std::mem::take(&mut self.entries);
         let mut store_warnings = BTreeMap::new();
-        for spec in agents {
+        if let Some(only) = only {
+            let kept: Vec<EntryKey> = previous
+                .keys()
+                .filter(|(id, path)| {
+                    *id != only
+                        && agents
+                            .iter()
+                            .any(|spec| spec.id == *id && path.starts_with(&spec.home))
+                })
+                .cloned()
+                .collect();
+            for key in kept {
+                let entry = previous.remove(&key).expect("key was just listed");
+                self.entries.insert(key, entry);
+            }
+        }
+        for spec in agents
+            .iter()
+            .filter(|spec| only.is_none_or(|id| spec.id == id))
+        {
             let reader = adapter(spec.id);
             let side = reader.side(&spec.home, cache);
             let mut warnings = side.warnings;

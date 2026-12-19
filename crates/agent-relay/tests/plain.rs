@@ -27,20 +27,14 @@ fn fake_agent(dir: &Path, name: &str) {
     } else {
         dir.join(name)
     };
-    fs::write(
+    common::write_executable(
         &path,
         if cfg!(windows) {
             "@exit 0\r\n"
         } else {
             "exit 0\n"
         },
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    );
 }
 
 struct Run {

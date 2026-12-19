@@ -187,6 +187,6 @@ fn snippets_quote_a_binary_path_with_spaces() {
             .file_name()
             .unwrap(),
     );
-    std::fs::copy(env!("CARGO_BIN_EXE_agent-relay"), &exe).unwrap();
+    common::copy_executable(Path::new(env!("CARGO_BIN_EXE_agent-relay")), &exe);
     check(&home, &exe);
 }

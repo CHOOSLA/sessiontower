@@ -234,9 +234,9 @@ release channels and install docs.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T089 [P] Add `CHANGELOG.md` and `.github/release-notes-template.md`, which lists missing translation keys (SC-008)
+- [X] T089 [P] Add `CHANGELOG.md` and `.github/release-notes-template.md`, which lists missing translation keys (SC-008)
 - [ ] T090 Run every quickstart scenario 1–24 on all five tier-1 targets and record results in `specs/001-session-relay/quickstart-results.md`
-- [ ] T091 Run `/speckit-converge` to compare the code with spec, plan and tasks and append any unbuilt work to `specs/001-session-relay/tasks.md`
+- [X] T091 Run `/speckit-converge` to compare the code with spec, plan and tasks and append any unbuilt work to `specs/001-session-relay/tasks.md`
 
 ---
 
@@ -320,3 +320,16 @@ Task: "CLI contract tests in crates/agent-relay/tests/cli_relay.rs"
 - Never write to an agent store outside T037 (relocation copy) and T086 (skill folder)
   (Constitution II)
 - Fixtures derived from real conversations are committed only after passing through T011; synthetic fixtures such as T016 need not
+
+## Phase 9: Convergence
+
+- [ ] T092 [US1] Select the first-ranked match whenever the filter text changes in `crates/agent-relay/src/tui/app.rs` (the typed-character branch of `key` sets an anchor on the session selected before typing and `filter_rows` keeps it, so a newer session that matches weakly stays selected over a title match); keep the anchored session only across background refreshes, Ctrl+D and returning from the picker, and add a test where the newest session matches only through a message while another matches by title, per US1/AC2 (contradicts)
+- [ ] T093 [US1] Set `CLAUDE_CONFIG_DIR` / `CODEX_HOME` for the launched agent in `crates/relay-core/src/launch.rs` `apply_agent_home` only when the home comes from `agents.<id>.root`, and leave the environment untouched for default and variable-given homes: exporting `CLAUDE_CONFIG_DIR=~/.claude` when the user never set it makes Claude Code read `~/.claude/.claude.json` instead of `~/.claude.json`, so a resumed or relayed session starts with another global config (trust, MCP servers, onboarding), per US1/AC3 and research R7 (contradicts)
+- [ ] T094 [US3] Print the `picker-relay-notice` line in screen-reader mode before the agent choice prompt, not after a target has been chosen, in `crates/agent-relay/src/plain/mod.rs` `choose_agent`, per FR-018 and contracts/cli.md "one footer line before a choice is made" (partial)
+- [ ] T095 Make adding a language need only the new `locales/<lang>.ftl`: embed every file in `locales/` without editing the `SHIPPED` list in `crates/relay-core/src/i18n.rs`, and have `cargo xtask ftl-check` take the shipped set from the same source instead of its own `SHIPPED` constant in `xtask/src/ftl.rs` (today a language embedded in i18n.rs but missing from xtask is reported as "not in the binary yet" and its gaps do not fail CI), per FR-019 (partial)
+- [ ] T096 Run the Linux test and budget jobs of `.github/workflows/ci.yml` on the shipped `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` targets instead of `-gnu`, building the benchmark binary of `xtask/src/budget.rs` for that target, so the Principle IV budgets are measured on the binary users install, per Constitution Development Workflow & Quality Gates and plan Target Platform (partial)
+- [ ] T097 Make `relay-core` and `agent-relay` packageable for crates.io by moving or copying the embedded `locales/`, `integrations/` and `skills/agent-relay/` files into the crates (`cargo package -p relay-core` now fails because `include_str!` paths leave the crate), check `cargo package --workspace` in CI, and add the crates.io publish step to the release workflow so `cargo install agent-relay` works, per research R11 and T080 (partial)
+- [ ] T098 Translate the user-facing text that is still English under `--lang ko`: clap command and option help in `crates/agent-relay/src/main.rs`, config warnings in `crates/relay-core/src/config.rs` (shown by `doctor` after a translated prefix) and error details raised in relay-core, per FR-019 (partial)
+- [ ] T099 [US2] Show absolute times in the preview pane and `show --brief` as local `YYYY-MM-DD HH:MM` instead of UTC ISO 8601 with `Z` (`crates/relay-core/src/brief.rs` via `text::timestamp`), keeping ISO UTC in JSON and transcript pages, per research R16 (partial)
+- [ ] T100 [US1] Show the matching message line under a session that matched only through the user's messages in screen-reader mode, in `crates/agent-relay/src/plain/mod.rs` `list`, per FR-003 (partial)
+- [ ] T101 Reconcile the exit codes with contracts/cli.md: the TUI started without a terminal exits 2, which the contract reserves for usage errors (`crates/agent-relay/src/tui/mod.rs`), and `skill install` exits 1 when no agent is in use, a named agent is disabled or a write fails, which its row does not list (`crates/agent-relay/src/cmd/skill.rs`); change the codes or document them, per contracts/cli.md (contradicts)

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{TestHome, fixtures};
+use common::{TestHome, copy_executable, fixtures, write_executable};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -32,12 +32,7 @@ fn fake_agent(dir: &Path, name: &str) {
     } else {
         dir.join(name)
     };
-    fs::write(&path, "exit 0\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_executable(&path, "exit 0\n");
 }
 
 fn stdout(assert: assert_cmd::assert::Assert) -> String {
@@ -137,7 +132,7 @@ fn footer_uses_the_bare_name_when_it_resolves_to_this_binary() {
         "agent-relay"
     };
     let copy = bin_dir.join(name);
-    fs::copy(this_binary(), &copy).unwrap();
+    copy_executable(&this_binary(), &copy);
     let output = home
         .command_for(&copy)
         .env("PATH", &bin_dir)
@@ -296,7 +291,7 @@ fn relay_refuses_a_binary_path_quotes_cannot_protect() {
         "agent-relay"
     };
     let copy = odd.join(name);
-    fs::copy(this_binary(), &copy).unwrap();
+    copy_executable(&this_binary(), &copy);
     let output = home
         .command_for(&copy)
         .env("PATH", &tools)

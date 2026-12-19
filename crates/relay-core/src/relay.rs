@@ -240,8 +240,9 @@ impl Vars<'_> {
             let tail = &rest[i..];
             let hit = [("{name}", self.name), ("{prompt}", self.prompt)]
                 .into_iter()
-                .find_map(|(token, value)| {
-                    Some((token, value?)).filter(|_| tail.starts_with(token))
+                .find_map(|(token, value)| match value {
+                    Some(value) if tail.starts_with(token) => Some((token, value)),
+                    _ => None,
                 });
             match hit {
                 Some((token, value)) => {

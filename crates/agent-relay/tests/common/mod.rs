@@ -62,6 +62,52 @@ impl TestHome {
     }
 }
 
+/// Writes a file that a test then runs. On Unix a `sh` child writes it, so this process never
+/// holds it open: a child forked by another test thread meanwhile would inherit the open file,
+/// and running it would fail with "Text file busy".
+pub fn write_executable(path: &Path, contents: &str) {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(path)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(contents.as_bytes())
+            .unwrap();
+        assert!(
+            child.wait().unwrap().success(),
+            "writing {}",
+            path.display()
+        );
+    }
+    #[cfg(not(unix))]
+    fs::write(path, contents).unwrap();
+}
+
+/// Copies a binary that a test then runs; see [`write_executable`].
+pub fn copy_executable(from: &Path, to: &Path) {
+    #[cfg(unix)]
+    assert!(
+        std::process::Command::new("cp")
+            .arg(from)
+            .arg(to)
+            .status()
+            .unwrap()
+            .success(),
+        "copying {}",
+        from.display()
+    );
+    #[cfg(not(unix))]
+    fs::copy(from, to).unwrap();
+}
+
 pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
 }

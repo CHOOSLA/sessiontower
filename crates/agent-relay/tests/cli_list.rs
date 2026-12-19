@@ -192,16 +192,10 @@ fn resume_starts_the_configured_agent_in_the_sessions_folder() {
     )
     .unwrap();
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let script = home.temp.path().join("fake-agent");
-        fs::write(
-            &script,
-            "#!/bin/sh\nprintf '%s\\n' \"$1\" \"$PWD\" \"$CLAUDE_CONFIG_DIR\"\nexit 17\n",
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    common::write_executable(
+        &home.temp.path().join("fake-agent"),
+        "#!/bin/sh\nprintf '%s\\n' \"$1\" \"$PWD\" \"$CLAUDE_CONFIG_DIR\"\nexit 17\n",
+    );
     let output = home
         .command()
         .args(["--after-exit", "close", "resume", "claude:test-id"])

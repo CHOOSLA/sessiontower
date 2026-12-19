@@ -1,0 +1,51 @@
+# Changelog
+
+Notable changes to agent-relay. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/). The release workflow copies the section named after
+the tagged version into the GitHub release, so each section is written in the shape of
+[.github/release-notes-template.md](.github/release-notes-template.md).
+
+## [Unreleased]
+
+First release: one list of Claude Code, Codex and Antigravity sessions, from which a session
+can be resumed in its own agent or handed to another agent.
+
+### Added
+
+- A full-screen list of all sessions of Claude Code, Codex and Antigravity, newest first. Typing
+  filters it, `dir:<text>` matches folders and Ctrl+D switches between all folders and the
+  current one.
+- Enter resumes a session in its own agent and folder. A session whose copies have diverged is
+  marked in the list and is not resumed.
+- A preview pane with the session's title, time span, turn count, folder and last few
+  exchanges, also printed by `agent-relay show <ref> --brief`.
+- Relaying: Tab opens an agent picker, and the chosen agent starts with a short opening message
+  that tells it to read the conversation with `agent-relay show <ref> --transcript`. The
+  transcript is cleaned, paged and has common secret formats masked.
+- Ctrl+O and `agent-relay new <agent>` start a new session in the current folder.
+- Commands for scripts and other agents: `list`, `search`, `show`, `resume`, `relay` and `new`,
+  with `--json` where the output is data.
+- `agent-relay doctor` shows which agents were found, where their sessions are, how many could
+  be read and how long the last launch took.
+- `agent-relay integrate <target>` prints a key-binding snippet for WezTerm, tmux, Zellij,
+  kitty, Windows Terminal, zsh, bash, fish and PowerShell.
+- `agent-relay skill install` adds an optional `agent-relay` skill to each agent in use. It
+  writes only into a folder that does not exist yet, or one it wrote itself that has not been
+  changed.
+- English and Korean interface, chosen from the OS language, `--lang` or `ui.language`.
+- Dark and light themes that follow the terminal background, `NO_COLOR` support, and a
+  `--screen-reader` front-end with numbered lines and plain prompts.
+- Release archives for Windows x86_64, macOS (Apple silicon and Intel) and Linux x86_64 and
+  aarch64, with shell and PowerShell installers, Homebrew, Scoop and winget.
+
+### Agent formats
+
+- Claude Code transcripts as written by version 2.1, Codex rollouts including the 2025 header
+  and Antigravity conversations. Record types the tool does not know are skipped and counted
+  in `doctor`.
+
+### Translations
+
+- `en`: complete
+- `ko`: complete

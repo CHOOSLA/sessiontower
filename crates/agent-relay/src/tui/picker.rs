@@ -1,6 +1,6 @@
 //! Card picker for relay (Tab) and new session (Ctrl+O) (contracts/keys.md "Picker").
 
-use super::art::Art;
+use super::{art::Art, theme::Theme};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
@@ -26,8 +26,6 @@ pub(super) const MIN_ROWS: u16 = 24;
 /// Largest art drawn in one card (Constitution IV: ≤ 5 ms a frame).
 const ART_MAX_COLS: u16 = 40;
 const ART_MAX_ROWS: u16 = 20;
-const DISABLED: Color = Color::Rgb(128, 128, 128);
-const FALLBACK: Rgb = Rgb(160, 160, 160);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -47,7 +45,8 @@ pub(super) struct Card {
     pub enabled: bool,
     /// "new session" for the source agent, or why the card is disabled.
     pub note: Option<String>,
-    color: Rgb,
+    /// The configured colour; the palette gives the rest (`theme`).
+    color: Option<Rgb>,
     art: Art,
 }
 
@@ -97,7 +96,7 @@ impl Picker {
                 name: agent.display_name.clone(),
                 enabled: false,
                 note: None,
-                color: agent.color.unwrap_or(FALLBACK),
+                color: agent.color,
                 art: Art::new(&agent.glyph, art(agent.id).as_deref()),
             })
             .collect();
@@ -233,6 +232,7 @@ impl Picker {
         frame: &mut Frame,
         area: Rect,
         lang: &I18n,
+        theme: &Theme,
         still: bool,
         now: Instant,
     ) {
@@ -260,13 +260,13 @@ impl Picker {
             );
         }
         if Self::compact(area) {
-            self.render_compact(frame, area, lang);
+            self.render_compact(frame, area, theme);
         } else {
-            self.render_cards(frame, area, still, now);
+            self.render_cards(frame, area, theme, still, now);
         }
     }
 
-    fn render_compact(&self, frame: &mut Frame, area: Rect, _lang: &I18n) {
+    fn render_compact(&self, frame: &mut Frame, area: Rect, theme: &Theme) {
         let rows = area.height.saturating_sub(3);
         for (i, card) in self.cards.iter().enumerate().take(usize::from(rows)) {
             let marker = if i == self.highlighted { "›" } else { " " };
@@ -274,7 +274,7 @@ impl Picker {
                 Span::raw(format!("{marker} {} ", i + 1)),
                 Span::styled(
                     card.name.clone(),
-                    card_style(card).add_modifier(Modifier::BOLD),
+                    card_style(card, theme).add_modifier(Modifier::BOLD),
                 ),
             ];
             if let Some(note) = &card.note {
@@ -282,7 +282,7 @@ impl Picker {
             }
             let mut line = Line::from(spans);
             if !card.enabled {
-                line = line.style(Style::new().fg(DISABLED));
+                line = line.style(muted(theme));
             }
             if i == self.highlighted {
                 line = line.add_modifier(Modifier::REVERSED);
@@ -294,7 +294,14 @@ impl Picker {
         }
     }
 
-    fn render_cards(&mut self, frame: &mut Frame, area: Rect, still: bool, now: Instant) {
+    fn render_cards(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        theme: &Theme,
+        still: bool,
+        now: Instant,
+    ) {
         let n = self.cards.len() as u16;
         if n == 0 {
             return;
@@ -310,11 +317,9 @@ impl Picker {
             let rect = Rect::new(x, top, card_w, height);
             let highlighted = i == self.highlighted;
             let border = if highlighted {
-                Style::new()
-                    .fg(rgb(card.color))
-                    .add_modifier(Modifier::BOLD)
+                card_style(card, theme).add_modifier(Modifier::BOLD)
             } else {
-                Style::new().fg(DISABLED)
+                muted(theme)
             };
             let number = format!(" {} ", i + 1);
             let title = Line::from(vec![
@@ -325,7 +330,7 @@ impl Picker {
                 },
                 Span::styled(
                     format!(" {} ", card.name),
-                    card_style(card).add_modifier(Modifier::BOLD),
+                    card_style(card, theme).add_modifier(Modifier::BOLD),
                 ),
             ]);
             let mut block = Block::bordered()
@@ -345,9 +350,9 @@ impl Picker {
             let inner = block.inner(rect);
             frame.render_widget(block, rect);
             let color = if card.enabled {
-                card.color
+                theme.agent(card.agent, card.color)
             } else {
-                Rgb(128, 128, 128)
+                theme.muted()
             };
             // The art keeps one size on large terminals, so a frame stays within its budget.
             let (w, h) = (
@@ -367,6 +372,7 @@ impl Picker {
                 t + i as f32 * 0.35,
                 still || !card.enabled,
                 color,
+                theme,
             );
         }
         if !still {
@@ -376,15 +382,26 @@ impl Picker {
     }
 }
 
-fn rgb(c: Rgb) -> Color {
-    Color::Rgb(c.0, c.1, c.2)
+fn fg(color: Option<Rgb>) -> Style {
+    color.map_or_else(Style::new, |Rgb(r, g, b)| {
+        Style::new().fg(Color::Rgb(r, g, b))
+    })
 }
 
-fn card_style(card: &Card) -> Style {
+/// Disabled and secondary marks: the muted colour, or dim without colours (the card's note
+/// says why, so colour is never the only cue).
+fn muted(theme: &Theme) -> Style {
+    match theme.muted() {
+        Some(color) => fg(Some(color)),
+        None => Style::new().add_modifier(Modifier::DIM),
+    }
+}
+
+fn card_style(card: &Card, theme: &Theme) -> Style {
     if card.enabled {
-        Style::new().fg(rgb(card.color))
+        fg(theme.agent(card.agent, card.color))
     } else {
-        Style::new().fg(DISABLED)
+        muted(theme)
     }
 }
 
@@ -453,7 +470,16 @@ mod tests {
     fn screen(p: &mut Picker, w: u16, h: u16, still: bool) -> String {
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
         terminal
-            .draw(|f| p.render(f, f.area(), &I18n::new("en"), still, Instant::now()))
+            .draw(|f| {
+                p.render(
+                    f,
+                    f.area(),
+                    &I18n::new("en"),
+                    &Theme::NONE,
+                    still,
+                    Instant::now(),
+                )
+            })
             .unwrap();
         let buf = terminal.backend().buffer().clone();
         (0..h)

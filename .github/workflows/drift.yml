@@ -1,0 +1,72 @@
+# Weekly check that the latest agent CLIs still write transcripts this tool reads (research
+# R12, SC-006). Each agent with a key in the repository secrets runs one short conversation in
+# a fresh home; `doctor` must then find it with no skipped records and `show --transcript`
+# must read it. Agents without a key are only installed, so a broken installer still shows.
+name: drift
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    env:
+      CLAUDE_CONFIG_DIR: ${{ github.workspace }}/../homes/claude
+      CODEX_HOME: ${{ github.workspace }}/../homes/codex
+      AGENT_RELAY_CONFIG: ${{ github.workspace }}/../homes/config.toml
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the latest agent CLIs
+        run: |
+          npm install -g @anthropic-ai/claude-code@latest @openai/codex@latest
+          claude --version
+          codex --version
+          mkdir -p "$CLAUDE_CONFIG_DIR" "$CODEX_HOME"
+          printf '[launch]\nuse_shell = false\n[agents.agy]\nenabled = false\n' > "$AGENT_RELAY_CONFIG"
+      - name: Build
+        run: cargo build --release --locked
+      - name: Claude Code conversation
+        if: env.ANTHROPIC_API_KEY != ''
+        run: claude -p "Reply with the single word ok."
+      - name: Codex conversation
+        if: env.OPENAI_API_KEY != ''
+        run: |
+          printenv OPENAI_API_KEY | codex login --with-api-key
+          codex exec --skip-git-repo-check "Reply with the single word ok."
+      - name: Read the new transcripts
+        run: |
+          set -euo pipefail
+          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$OPENAI_API_KEY" ]; then
+            msg="No agent key is set (ANTHROPIC_API_KEY, OPENAI_API_KEY): only the installers were checked."
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "::error::$msg"; exit 1; fi
+            echo "::warning::$msg"
+          fi
+          bin=target/release/agent-relay
+          report=$("$bin" doctor --json || true)
+          echo "$report" | jq '.agents'
+          for agent in claude codex; do
+            sessions=$(jq -r --arg a "$agent" '.agents[] | select(.id == $a) | .sessions' <<<"$report")
+            warnings=$(jq -r --arg a "$agent" '.agents[] | select(.id == $a) | .warnings' <<<"$report")
+            ran=false
+            [ "$agent" = claude ] && [ -n "$ANTHROPIC_API_KEY" ] && ran=true
+            [ "$agent" = codex ] && [ -n "$OPENAI_API_KEY" ] && ran=true
+            $ran || { echo "$agent: no key, conversation skipped"; continue; }
+            if [ "$sessions" -lt 1 ] || [ "$warnings" -ne 0 ]; then
+              echo "::error::$agent: $sessions sessions, $warnings skipped records after a fresh conversation"
+              exit 1
+            fi
+            ref=$("$bin" list --agent "$agent" --json | jq -r '.sessions[0] | .agent + ":" + .id')
+            "$bin" show "$ref" --transcript > /dev/null
+            echo "$agent: read $ref"
+          done

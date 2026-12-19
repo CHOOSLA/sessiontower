@@ -362,6 +362,18 @@ formats is officially documented, hence fixtures (Constitution III).
   conversation where possible, to catch format changes early (SC-006).
 - **Alternatives considered**: synthetic hand-written transcripts only (miss real-world
   records); keeping un-anonymised real transcripts (privacy, Constitution V spirit).
+- **First drift found (2026-12-19, Phase 6)**: against this machine's real stores (1,121
+  sessions), 528 sessions reported about 11,000 skipped records, all of them record types
+  the adapters did not list yet. Claude Code 2.1.347 adds request, ownership, file-history and
+  app bookkeeping records (`api-request*`, `session-owner`, `bridge-session`, `call-started`,
+  `cost-state`, `frame-link`, `artifact-*`, `relocated`, `continued-in` and others). Codex adds
+  `additional_tools`, `configuration_update` and `realtime_item`, and its 2025 files have an
+  untyped header and `{"record_type":"state"}` markers. Antigravity writes one step per tool
+  result (`RUN_COMMAND`, `VIEW_FILE`, `CODE_ACTION` and 12 more) and a contentless
+  `USER_INPUT` when a prompt is withdrawn. None of these is a turn, so all of them are now
+  known and ignored; `tests/drift.rs` keeps a trimmed sample of each. After the change, 34
+  warnings remain in 6 sessions, and they are real: lines of broken JSON. The index file moved to
+  `index-v4.bin` so cached warnings are recounted.
 
 ## R13. Search over the user's own messages
 
@@ -447,7 +459,8 @@ formats is officially documented, hence fixtures (Constitution III).
     header legend); the selected row has a `›` marker and reverse video, not just colour.
   - **Themes**: two built-in palettes — light, each colour ≥ 4.5:1 against white; dark, each
     ≥ 4.5:1 against black (SC-009). `ui.theme = auto | dark | light`; `auto` asks the terminal
-    for its background colour (OSC 11, ~50 ms timeout), then tries `COLORFGBG`.
+    for its background colour (OSC 11, followed by a Device Attributes request; up to 500 ms
+    after the first frame), then tries `COLORFGBG`.
     - Exact background known (OSC 11): pick the palette by luminance, then check each palette
       colour against that exact background and replace any below 4.5:1 with the terminal's
       default foreground (FR-021 holds on tinted themes such as Solarized).
@@ -468,6 +481,12 @@ formats is officially documented, hence fixtures (Constitution III).
     for that key is removed, so a terminal that shares the key with another cannot keep
     inheriting its palette. With nothing remembered, the first frame uses no palette colours
     until the answer arrives.
+    The wait ends as soon as the Device Attributes answer arrives, which every terminal sends
+    after any OSC 11 answer; only "Device Attributes but no OSC 11" counts as no answer above.
+    If nothing at all arrives within 500 ms (a slow SSH link), the remembered value stays,
+    `COLORFGBG` is used when nothing is remembered, and a late OSC 11 answer is dropped from the
+    input instead of reaching the filter. Input already waiting when the list opens skips the
+    query for that launch; characters typed during the wait are passed to the filter.
   - **`NO_COLOR`** (no-color.org): when set and non-empty, no colour is emitted; bold, reverse
     and markers carry the meaning.
   - **Screen-reader mode** (`--screen-reader` or `ui.screen_reader = true`): a separate plain

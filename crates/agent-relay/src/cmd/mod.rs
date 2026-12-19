@@ -41,6 +41,9 @@ impl Context {
                 AfterExit::Close => config::AfterExit::Close,
             };
         }
+        if global.screen_reader {
+            config.ui.screen_reader = true;
+        }
         let agents = config.configured_agents(&env);
         let lang = I18n::detect(global.lang.as_deref(), &config.ui.language);
         Context {
@@ -204,7 +207,7 @@ pub fn run(cli: Cli, started: Instant) -> ExitCode {
             print,
         }) => relay::run(&context, &reference, to, print),
         Some(Command::New { agent, cwd, print }) => new::run(&context, agent, cwd, print),
-        Some(Command::Integrate { .. }) => integrate::run(),
+        Some(Command::Integrate { target }) => integrate::run(target),
         Some(Command::Skill { .. }) => skill::run(),
         Some(Command::Doctor { json }) => doctor::run(&context, json),
     }

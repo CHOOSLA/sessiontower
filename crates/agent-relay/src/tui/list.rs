@@ -115,15 +115,12 @@ pub(super) fn render(frame: &mut Frame, app: &mut App<'_>, area: Rect) {
             .find(|agent| agent.id == session.agent);
         let glyph = agent.map_or("", |agent| agent.glyph.as_str());
         let agent_name = format!("{glyph} {}", session.agent.display_name());
-        let agent_style = if app.ctx.env.var("NO_COLOR").is_none() {
-            agent
-                .and_then(|agent| agent.color)
-                .map_or_else(Style::default, |Rgb(r, g, b)| {
-                    Style::default().fg(Color::Rgb(r, g, b))
-                })
-        } else {
-            Style::default()
-        };
+        let agent_style = app
+            .theme
+            .agent(session.agent, agent.and_then(|agent| agent.color))
+            .map_or_else(Style::default, |Rgb(r, g, b)| {
+                Style::default().fg(Color::Rgb(r, g, b))
+            });
         let title = if session.title == UNTITLED {
             lang.t("untitled").into()
         } else {
@@ -215,7 +212,7 @@ fn put(frame: &mut Frame, area: Rect, offset: u16, line: Line<'_>) {
     );
 }
 
-fn elapsed(lang: &I18n, now: i64, at: Option<i64>) -> String {
+pub(crate) fn elapsed(lang: &I18n, now: i64, at: Option<i64>) -> String {
     let Some(at) = at else {
         return String::new();
     };

@@ -1,0 +1,9 @@
+{
+  "actions": [
+    {
+      "command": { "action": "newTab", "commandline": {{AGENT_RELAY}} },
+      "keys": "ctrl+shift+r",
+      "name": "agent-relay"
+    }
+  ]
+}

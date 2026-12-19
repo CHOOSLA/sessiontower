@@ -188,7 +188,9 @@ impl Adapter for Codex {
                 | "world_state"
                 | "token_usage_record"
                 | "compacted"
-                | "inter_agent_communication_metadata",
+                | "inter_agent_communication_metadata"
+                // Codex 2026-12: voice-session items, not turns of the transcript.
+                | "realtime_item",
             ) => return Ok(()),
             Some(
                 "response_item"
@@ -205,6 +207,11 @@ impl Adapter for Codex {
                 | "compaction",
             ) => {}
             Some(kind) => return Err(BadRecord(format!("unknown record type {kind}"))),
+            // The 2025 rollout format: an untyped header (`id`, `instructions`, `git`) and
+            // `{"record_type":"state"}` markers between items.
+            None if is_2025_header(&v) || v.get("record_type") == Some(&Value::from("state")) => {
+                return Ok(());
+            }
             None => return Err(BadRecord("record without type".into())),
         }
         let (Some(it), at) = item(&v) else {
@@ -222,7 +229,10 @@ impl Adapter for Codex {
                 | "web_search_call"
                 | "agent_message"
                 | "image_generation_call"
-                | "compaction",
+                | "compaction"
+                // Codex 2026-10: tool lists and settings sent to the model, not turns.
+                | "additional_tools"
+                | "configuration_update",
             ) => return Ok(()),
             Some(kind) => return Err(BadRecord(format!("unknown response item type {kind}"))),
             None => return Err(BadRecord("response item without type".into())),
@@ -328,6 +338,17 @@ impl Adapter for Codex {
         }
         Ok(out)
     }
+}
+
+/// The 2025 header: only `id`, `timestamp`, `instructions` and `git`, with `id` present.
+fn is_2025_header(v: &Value) -> bool {
+    let Some(map) = v.as_object() else {
+        return false;
+    };
+    map.contains_key("id")
+        && map
+            .keys()
+            .all(|k| matches!(k.as_str(), "id" | "timestamp" | "instructions" | "git"))
 }
 
 #[cfg(test)]

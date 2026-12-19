@@ -2,6 +2,7 @@
 //! specs/001-session-relay/contracts/cli.md; exit code 2 is left to clap for usage errors.
 
 mod cmd;
+mod plain;
 mod tui;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};

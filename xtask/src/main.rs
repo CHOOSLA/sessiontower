@@ -3,6 +3,7 @@
 mod anonymize;
 mod budget;
 mod corpus;
+mod ftl;
 
 use std::process::ExitCode;
 
@@ -20,8 +21,12 @@ fn main() -> ExitCode {
         "corpus" => corpus::run(rest).map_err(|e| e.to_string()),
         "budget" if rest.is_empty() => budget::run().map_err(|e| e.to_string()),
         "budget" => Err("budget does not take options".into()),
-        // Stays green until the real check lands with the Korean translation.
-        "ftl-check" => Ok(()),
+        "ftl-check" if rest.is_empty() => ftl::run(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .expect("xtask lives in the workspace"),
+        ),
+        "ftl-check" => Err("ftl-check does not take options".into()),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

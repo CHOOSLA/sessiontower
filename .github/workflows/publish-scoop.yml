@@ -1,0 +1,66 @@
+# Called by release.yml after the release is hosted: writes the Scoop manifest for the new
+# version to the bucket repository (Constitution "Platform & Distribution").
+# Needs the secret SCOOP_BUCKET_TOKEN with write access to CHOOSLA/scoop-bucket.
+name: publish-scoop
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+jobs:
+  scoop:
+    runs-on: ubuntu-24.04
+    env:
+      PLAN: ${{ inputs.plan }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Read the release
+        id: release
+        run: |
+          set -euo pipefail
+          tag=$(jq -r '.announcement_tag' <<<"$PLAN")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - name: Fetch the Windows archive checksum
+        id: sum
+        run: |
+          set -euo pipefail
+          asset=agent-relay-x86_64-pc-windows-msvc.zip
+          gh release download "${{ steps.release.outputs.tag }}" -R "$GITHUB_REPOSITORY" -p "$asset.sha256"
+          echo "sha256=$(cut -d' ' -f1 "$asset.sha256")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: CHOOSLA/scoop-bucket
+          token: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+          path: bucket
+      - name: Write and push the manifest
+        working-directory: bucket
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          TAG: ${{ steps.release.outputs.tag }}
+          SHA256: ${{ steps.sum.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p bucket
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/agent-relay-x86_64-pc-windows-msvc.zip"
+          jq -n --arg v "$VERSION" --arg url "$url" --arg sum "$SHA256" --arg home "https://github.com/$GITHUB_REPOSITORY" '{
+            version: $v,
+            description: "Find, resume and relay coding-agent sessions from one terminal list",
+            homepage: $home,
+            license: "MIT OR Apache-2.0",
+            architecture: { "64bit": { url: $url, hash: $sum } },
+            bin: "agent-relay.exe",
+            checkver: { github: $home },
+            autoupdate: { architecture: { "64bit": {
+              url: ($home + "/releases/download/v$version/agent-relay-x86_64-pc-windows-msvc.zip"),
+              hash: { url: "$url.sha256" }
+            } } }
+          }' > bucket/agent-relay.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bucket/agent-relay.json
+          git commit -m "agent-relay $VERSION" || exit 0
+          git push

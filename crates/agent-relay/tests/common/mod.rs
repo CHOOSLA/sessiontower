@@ -1,3 +1,6 @@
+// Each test binary uses only part of these helpers.
+#![allow(dead_code)]
+
 use assert_cmd::Command;
 use std::{
     fs,
@@ -39,8 +42,19 @@ impl TestHome {
         Command::from_std(cmd)
     }
 
+    /// Writes `config.toml` around `contents`: no login shell, Antigravity off unless set, and
+    /// English unless set, so results do not depend on the machine's language.
     pub fn config(&self, contents: &str) {
-        let mut contents = format!("[launch]\nuse_shell = false\n{contents}");
+        let mut contents = if contents.contains("[ui]") {
+            if contents.contains("language") {
+                contents.to_string()
+            } else {
+                contents.replacen("[ui]\n", "[ui]\nlanguage = \"en\"\n", 1)
+            }
+        } else {
+            format!("[ui]\nlanguage = \"en\"\n{contents}")
+        };
+        contents = format!("[launch]\nuse_shell = false\n{contents}");
         if !contents.contains("[agents.agy]") {
             contents.push_str("\n[agents.agy]\nenabled = false\n");
         }

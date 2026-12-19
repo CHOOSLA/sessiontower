@@ -190,7 +190,30 @@ impl Adapter for Claude {
                 | "pr-link"
                 | "session-title"
                 | "agent-name"
-                | "agent-color",
+                | "agent-color"
+                // Metadata Claude Code 2.1 writes (seen in 2.1.347): request records, ownership,
+                // file history and bookkeeping. None of it is a turn; `call-started` repeats a
+                // tool call the assistant record already holds.
+                | "api-request"
+                | "api-request-blob"
+                | "api-request-route"
+                | "api-request-shape"
+                | "bridge-session"
+                | "call-started"
+                | "data-flow-records"
+                | "derived-from"
+                | "file-history-delta"
+                | "session-owner"
+                | "tools-used"
+                // Desktop and app bookkeeping in the same files (2026-12 stores).
+                | "artifact-autoreact-ledger"
+                | "artifact-comment-monitor"
+                | "continued-in"
+                | "cost-state"
+                | "data-flow-incomplete"
+                | "fork-context-ref"
+                | "frame-link"
+                | "relocated",
             ) => {}
             Some(kind) => return Err(BadRecord(format!("unknown record type {kind}"))),
             None => return Err(BadRecord("record without type".into())),

@@ -7,6 +7,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/CHOOSLA/agent-relay"
+homepage = "https://github.com/CHOOSLA/agent-relay"
 
 [workspace.dependencies]
 relay-core = { path = "crates/relay-core" }
@@ -38,3 +40,34 @@ libc = "0.2"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
+
+# Config for 'dist'
+[workspace.metadata.dist]
+# The preferred dist version to use in CI (Cargo.toml SemVer syntax)
+cargo-dist-version = "0.34.0"
+# CI backends to support
+ci = "github"
+# The installers to generate for each app
+installers = ["shell", "powershell", "homebrew"]
+# A GitHub repo to push Homebrew formulas to
+tap = "CHOOSLA/homebrew-tap"
+# Publish jobs to run in CI
+publish-jobs = ["homebrew", "./publish-scoop", "./publish-winget"]
+# Target platforms to build apps for (Rust target-triple syntax)
+targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-musl", "x86_64-apple-darwin", "x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc"]
+# Path that installers should place binaries in
+install-path = "CARGO_HOME"
+# Checksums to generate for each App
+checksum = "sha256"
+# Which actions to run on pull requests
+pr-run-mode = "plan"
+# Whether to install an updater program
+install-updater = false
+# release.yml is edited by hand where dist 0.34 on Windows writes `$/` for `./` in custom
+# publish jobs; keep `dist plan` from rejecting that.
+allow-dirty = ["ci"]

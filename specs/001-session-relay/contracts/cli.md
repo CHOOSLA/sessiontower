@@ -80,7 +80,7 @@ messages, otherwise `null`.
            {"role": "tool", "at": "…", "text": "Edit: src/main.rs"}]}
 ```
 
-`doctor --json`: `{"version":1,"agents":[{"id","installed","root","sessions","warnings","skill_installed"}],"cache":{"path","entries","bytes"},"state":{"path"},"last_launch":{"first_frame_ms","refresh_ms","preview_cached_max_ms","preview_first_max_ms","preview_first_bytes","animation_frame_max_ms","rss_idle_mb"}}`
+`doctor --json`: `{"version":1,"agents":[{"id","installed","root","sessions","warnings","skill_installed"}],"cache":{"path","entries","bytes"},"state":{"path"},"config_warnings":["<text>"],"color_warnings":[{"agent","color","background","ratio"}],"last_launch":{"first_frame_ms","refresh_ms","preview_cached_max_ms","preview_first_max_ms","preview_first_bytes","animation_frame_max_ms","rss_idle_mb"}}`
 
 These are read from `LaunchStats` in the state directory (data-model), written by the TUI at
 exit, so `doctor` and CI can check the Constitution IV budgets, SC-002 and SC-005.

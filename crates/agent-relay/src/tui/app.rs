@@ -1,7 +1,8 @@
 use super::{
-    list, memory,
+    list, memory, osc,
     picker::{self, Picked, Picker},
     preview::Preview,
+    theme::{self, Theme},
 };
 use crate::cmd::{Context, refresh_index};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -24,7 +25,7 @@ use std::{
 pub(super) const TICK: Duration = Duration::from_millis(25);
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Outcome {
+pub(crate) enum Outcome {
     Quit,
     Resume(String),
     Relay { reference: String, to: AgentId },
@@ -45,6 +46,10 @@ fn installed(found: Availability, relay: bool) -> impl Fn(&AgentSpec) -> bool {
             .is_some_and(|(_, start, new)| if relay { *start } else { *new })
     }
 }
+
+/// How long the terminal has to say its background colour (research R17). The first frame is
+/// already drawn; keys typed meanwhile are kept and handled after it.
+const THEME_WAIT: Duration = Duration::from_millis(500);
 
 /// Picker art animates at about 30 frames per second.
 const ANIMATION_FRAME: Duration = Duration::from_millis(33);
@@ -75,6 +80,11 @@ pub(super) struct App<'a> {
     sampled_idle: bool,
     stats: LaunchStats,
     pub picker: Option<Picker>,
+    /// Colours for this launch (research R17).
+    pub theme: Theme,
+    /// Ask the terminal for its background after the first frame (`interact` only).
+    query_theme: bool,
+    late_reply: osc::LateReply,
     availability: Option<Availability>,
     pending_availability: Option<Receiver<Availability>>,
     last_frame: Instant,
@@ -106,6 +116,9 @@ impl<'a> App<'a> {
             sampled_idle: false,
             stats: LaunchStats::default(),
             picker: None,
+            theme: Theme::NONE,
+            query_theme: false,
+            late_reply: osc::LateReply::default(),
             availability: None,
             pending_availability: None,
             last_frame: Instant::now(),
@@ -252,8 +265,9 @@ impl<'a> App<'a> {
         if let Some(picker) = self.picker.as_mut() {
             let still = self.ctx.config.ui.reduce_motion || self.ctx.config.ui.screen_reader;
             let lang = &self.ctx.lang;
+            let theme = self.theme;
             terminal
-                .draw(|frame| picker.render(frame, frame.area(), lang, still, started))
+                .draw(|frame| picker.render(frame, frame.area(), lang, &theme, still, started))
                 .map_err(|error| io::Error::other(error.to_string()))?;
             if let Some(ms) = picker.frame_max_ms {
                 self.stats.animation_frame_max_ms =
@@ -330,7 +344,35 @@ impl<'a> App<'a> {
     }
 
     pub fn interact<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> io::Result<Outcome> {
+        let detection = theme::start(
+            &self.ctx.env,
+            self.ctx.config.ui.theme,
+            &self.ctx.paths.state,
+        );
+        self.theme = detection.initial;
+        self.query_theme = detection.query;
         self.open(terminal)?;
+        if self.query_theme {
+            // Before the loop reads input, so the answer never reaches the list as keys.
+            if let Some(reply) = osc::query(THEME_WAIT) {
+                if reply.answered {
+                    self.theme =
+                        theme::finish(&self.ctx.env, reply.background, &self.ctx.paths.state);
+                } else {
+                    // No answer in time: keep the remembered theme and drop a late one.
+                    self.theme = theme::silent(&self.ctx.env, self.theme);
+                    self.late_reply.arm();
+                }
+                let now = Instant::now();
+                for c in reply.typed.chars() {
+                    let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+                    if let (Some(outcome), _) = self.key(key, now) {
+                        return Ok(outcome);
+                    }
+                }
+                self.draw(terminal)?;
+            }
+        }
         loop {
             if let Some(outcome) = self.tick(terminal)? {
                 return Ok(outcome);
@@ -340,6 +382,9 @@ impl<'a> App<'a> {
             }
             match event::read()? {
                 Event::Key(key) if key.kind != KeyEventKind::Release => {
+                    if self.late_reply.swallow(&key) {
+                        continue;
+                    }
                     let (outcome, redraw) = self.key(key, Instant::now());
                     if let Some(outcome) = outcome {
                         return Ok(outcome);

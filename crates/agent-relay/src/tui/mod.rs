@@ -1,10 +1,14 @@
 mod app;
 mod art;
 mod bench;
-mod list;
+pub(crate) mod list;
 mod memory;
+mod osc;
 mod picker;
 mod preview;
+pub(crate) mod theme;
+
+pub(crate) use app::Outcome;
 
 use crate::cmd::{Context, new, relay, resume};
 use crossterm::{
@@ -26,6 +30,8 @@ pub(crate) fn run(ctx: &Context, script: Option<&Path>, started: Instant) -> Exi
     }
     let result = if let Some(script) = script {
         bench::run(ctx, script, started)
+    } else if ctx.config.ui.screen_reader {
+        crate::plain::run(ctx, &mut io::stdin().lock(), &mut io::stdout().lock())
     } else if io::stdin().is_terminal() && io::stdout().is_terminal() {
         interactive(ctx, started)
     } else {

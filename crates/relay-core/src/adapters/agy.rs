@@ -533,6 +533,8 @@ impl Adapter for Agy {
             st.is_subagent = true;
         }
         match kind {
+            // A prompt the user withdrew keeps its step with no content.
+            "USER_INPUT" if v.get("status").and_then(Value::as_str) == Some("CLEARED") => {}
             "USER_INPUT" => {
                 let c = v
                     .get("content")
@@ -553,6 +555,23 @@ impl Adapter for Agy {
             }
             "GENERIC" | "SYSTEM_MESSAGE" | "EPHEMERAL_MESSAGE" | "CHECKPOINT" | "ERROR_MESSAGE" => {
             }
+            // Tool results and the restored history at the top of a resumed conversation; the
+            // calls themselves are in `PLANNER_RESPONSE.tool_calls`.
+            "CONVERSATION_HISTORY"
+            | "RUN_COMMAND"
+            | "VIEW_FILE"
+            | "CODE_ACTION"
+            | "LIST_DIRECTORY"
+            | "MCP_TOOL"
+            | "GREP_SEARCH"
+            | "SEARCH_WEB"
+            | "READ_URL_CONTENT"
+            | "ASK_QUESTION"
+            | "INVOKE_SUBAGENT"
+            | "GENERATE_IMAGE"
+            | "LIST_RESOURCES"
+            | "READ_RESOURCE"
+            | "FIND" => {}
             kind => return Err(BadRecord(format!("unknown record type {kind}"))),
         }
         Ok(())
@@ -582,6 +601,8 @@ impl Adapter for Agy {
         let mut out = TurnRecord::default();
         let at = time(&v);
         match v.get("type").and_then(Value::as_str) {
+            // Withdrawn: not counted as a prompt by `scan_line`, so not shown either.
+            Some("USER_INPUT") if v.get("status").and_then(Value::as_str) == Some("CLEARED") => {}
             Some("USER_INPUT") => {
                 let text = clean_prompt(v.get("content").and_then(Value::as_str).unwrap_or(""));
                 push_turn(
@@ -625,6 +646,25 @@ impl Adapter for Agy {
                     );
                 }
             }
+            // The user's choice among the agent's offered answers, after the step's time lines.
+            Some("ASK_QUESTION") => {
+                let content = v.get("content").and_then(Value::as_str).unwrap_or("");
+                let answer: Vec<&str> = content
+                    .lines()
+                    .filter(|l| !l.starts_with("Created At:") && !l.starts_with("Completed At:"))
+                    .filter(|l| !l.trim().is_empty())
+                    .collect();
+                if !answer.is_empty() {
+                    push_turn(
+                        &mut out.turns,
+                        Turn {
+                            role: Role::Tool,
+                            at,
+                            text: format!("ask_question → {}", answer.join(" / ")),
+                        },
+                    );
+                }
+            }
             _ => {}
         }
         Ok(out)
@@ -634,6 +674,19 @@ impl Adapter for Agy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn withdrawn_prompts_are_hidden_and_picked_answers_shown() {
+        let cleared = br#"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"CLEARED","created_at":"2026-05-27T11:52:25Z","content":"never sent"}"#;
+        assert!(Agy.turn_record(cleared).unwrap().turns.is_empty());
+        let asked = "{\"step_index\":8,\"source\":\"MODEL\",\"type\":\"ASK_QUESTION\",\"status\":\"DONE\",\"created_at\":\"2026-07-13T01:12:08Z\",\"content\":\"Created At: 2026-07-13T10:12:08+09:00\\nCompleted At: 2026-07-13T10:12:12+09:00\\nA1: (Recommended) write the summary\"}";
+        let turns = Agy.turn_record(asked.as_bytes()).unwrap().turns;
+        assert_eq!(turns.len(), 1);
+        assert_eq!(
+            turns[0].text,
+            "ask_question → A1: (Recommended) write the summary"
+        );
+    }
 
     #[test]
     fn pbtxt_titles_decode_octal_utf8() {

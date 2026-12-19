@@ -18,6 +18,7 @@ doctor-installed = installed
 doctor-unavailable = unavailable
 doctor-agent = { $agent } ({ $installed }) · { $sessions } sessions · { $warnings } warnings · { $root }
 doctor-warning = Configuration warning · { $detail }
+doctor-color = Colour warning · { $agent } colour { $color } is { $ratio }:1 against the background { $background } (needs 4.5:1), so the default colour is used
 doctor-paths = Cache { $cache } · State { $state }
 doctor-launch = Last launch · first frame { $first } ms · refresh { $refresh } ms · idle RSS { $rss } MB
 doctor-preview = Last preview · first { $first } ms · transcript { $bytes } bytes · cached { $cached } ms
@@ -92,3 +93,16 @@ picker-checking-card = checking…
 picker-not-installed = not installed
 picker-same-agent = new session
 picker-help = 1–{ $last } Choose · ←/→ Move · Enter Choose · Esc Back
+plain-intro = agent-relay, screen-reader mode. Sessions are listed newest first.
+plain-matches = { $count ->
+    [one] 1 session:
+   *[other] { $count } sessions:
+}
+plain-no-matches = No sessions match.
+plain-more = { $count } more; type words to narrow the list.
+plain-choose = Type a number to choose a session, words to search, n for a new session, or q to quit:
+plain-actions = Type r to resume, t to relay to another agent, p to preview, b to go back, or q to quit:
+plain-relay-to = Relay to:
+plain-new-with = New session with:
+plain-agent-choose = Type the number of an agent, or b to go back:
+plain-invalid = That is not one of the choices.

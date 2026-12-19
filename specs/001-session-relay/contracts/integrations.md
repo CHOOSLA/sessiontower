@@ -25,8 +25,13 @@ What stays open afterwards follows `launch.after_exit` (research R7):
 | tmux ≥ 3.2 | `bind-key R display-popup -E -w 90% -h 90% -d '#{pane_current_path}' agent-relay --after-exit close` | prefix R |
 | Zellij | keybind `Run "agent-relay" "--after-exit" "close" { floating true; close_on_exit true }` | Alt+R |
 | kitty | `map ctrl+shift+r launch --type=tab --cwd=current <abs path>` | Ctrl+Shift+R |
-| Windows Terminal | action `wt -w 0 nt -d . <abs path>` bound in settings.json | Ctrl+Shift+R |
+| Windows Terminal | `newTab` action with `commandline` `<abs path>`, merged into settings.json `actions` | Ctrl+Shift+R |
 | zsh / bash / fish / PowerShell | key widget that runs `agent-relay --after-exit close` in the current prompt | Ctrl+X R |
+
+Windows Terminal cannot pass the current shell folder to a key action: `wt -d .` inside an
+action means Terminal's own folder, not the shell's. The tab opens in the profile's starting
+folder, where the list shows every session; `dir:` or the folder filter narrows it. The other
+targets open in the current folder.
 
 Contract checks (CI smoke test): each snippet parses in its host format where a linter exists,
 and the command it runs is exactly `agent-relay` or its absolute path (plus cwd and, for popups

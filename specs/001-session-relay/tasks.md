@@ -188,23 +188,23 @@ release channels and install docs.
 
 ### Tests for User Story 4
 
-- [ ] T069 [P] [US4] Palette contrast unit tests as a `#[cfg(test)]` module in `crates/agent-relay/src/tui/theme.rs`: every light colour ≥ 4.5:1 against white, every dark colour against black, tinted-background replacement, a configured agent colour below 4.5:1 replaced (WCAG formula; SC-009, FR-021)
-- [ ] T070 [P] [US4] Screen-reader snapshot test in `crates/agent-relay/tests/plain.rs`: the full find → choose → resume and relay flow emits only plain lines and newlines, at 40×10 too (FR-022)
-- [ ] T071 [P] [US4] Snippet smoke test in `crates/agent-relay/tests/integrate.rs`: each `integrate <target>` output parses where a linter exists and runs exactly `agent-relay` or its absolute path plus cwd and, for popups and shell widgets, `--after-exit close` (`contracts/integrations.md`)
+- [X] T069 [P] [US4] Palette contrast unit tests as a `#[cfg(test)]` module in `crates/agent-relay/src/tui/theme.rs`: every light colour ≥ 4.5:1 against white, every dark colour against black, tinted-background replacement, a configured agent colour below 4.5:1 replaced (WCAG formula; SC-009, FR-021)
+- [X] T070 [P] [US4] Screen-reader snapshot test in `crates/agent-relay/tests/plain.rs`: the full find → choose → resume and relay flow emits only plain lines and newlines, at 40×10 too (FR-022)
+- [X] T071 [P] [US4] Snippet smoke test in `crates/agent-relay/tests/integrate.rs`: each `integrate <target>` output parses where a linter exists and runs exactly `agent-relay` or its absolute path plus cwd and, for popups and shell widgets, `--after-exit close` (`contracts/integrations.md`)
 
 ### Implementation for User Story 4
 
-- [ ] T072 [P] [US4] Write the nine snippets in `integrations/` (wezterm.lua, tmux.conf, zellij.kdl, kitty.conf, wt.json, zsh.zsh, bash.sh, fish.fish, pwsh.ps1) per `contracts/integrations.md`
-- [ ] T073 [P] [US4] Implement `cargo xtask ftl-check` in `xtask/src/main.rs`: every key of `locales/en.ftl` present in each shipped `.ftl`, failing CI for shipped languages and listing gaps for others (SC-008)
-- [ ] T074 [US4] Implement `integrate <target>` in `crates/agent-relay/src/cmd/integrate.rs`: prints the snippet, filling the absolute binary path for GUI-started terminals (`contracts/integrations.md`) (depends on T072)
-- [ ] T075 [US4] Implement themes in `crates/agent-relay/src/tui/theme.rs`: light and dark palettes, `ui.theme`, OSC 11 query after the first frame with ~50 ms timeout, `COLORFGBG`, remembered background from data-model.md `TerminalTheme` for the first frame, redraw in place on a different answer, remove the record and redraw without palette colours on no answer, `NO_COLOR` wins, configured colours checked (data-model.md `AgentSpec.color`; research R17; FR-021)
-- [ ] T076 [US4] Report configured agent colours below 4.5:1 against the remembered background as warnings in `crates/agent-relay/src/cmd/doctor.rs` (`contracts/config.md`, quickstart 22) (depends on T075)
-- [ ] T077 [US4] Implement the screen-reader front-end in `crates/agent-relay/src/plain/`: numbered lines, stdin prompts, no alternate screen or cursor movement, enabled by `--screen-reader` or `ui.screen_reader` (research R17, FR-022)
-- [ ] T078 [US4] Add theme, integrate, screen-reader and doctor contrast-warning strings to `locales/en.ftl`
-- [ ] T079 [US4] Translate every key of `locales/en.ftl` into `locales/ko.ftl`, keeping `relay-opening` ≤ 500 characters, and turn on `ftl-check` in `.github/workflows/ci.yml` (FR-019, SC-008) (depends on T073, T078)
-- [ ] T080 [P] [US4] Add `.github/workflows/release.yml` using dist for the five tier-1 targets with every channel of the constitution: GitHub Releases with checksums, Homebrew tap, Scoop bucket, winget, `cargo install`, and a one-line install script (Constitution Platform & Distribution)
-- [ ] T081 [P] [US4] Add `.github/workflows/drift.yml`: scheduled job that installs the latest agent CLIs and runs a smoke conversation where possible (research R12, SC-006)
-- [ ] T082 [US4] Write `README.md` install and key-binding sections for each OS and target, the PATH requirement for GUI terminals, masking as best effort, the language and accessibility options (SC-004)
+- [X] T072 [P] [US4] Write the nine snippets in `integrations/` (wezterm.lua, tmux.conf, zellij.kdl, kitty.conf, wt.json, zsh.zsh, bash.sh, fish.fish, pwsh.ps1) per `contracts/integrations.md`
+- [X] T073 [P] [US4] Implement `cargo xtask ftl-check` in `xtask/src/main.rs`: every key of `locales/en.ftl` present in each shipped `.ftl`, failing CI for shipped languages and listing gaps for others (SC-008)
+- [X] T074 [US4] Implement `integrate <target>` in `crates/agent-relay/src/cmd/integrate.rs`: prints the snippet, filling the absolute binary path for GUI-started terminals (`contracts/integrations.md`) (depends on T072)
+- [X] T075 [US4] Implement themes in `crates/agent-relay/src/tui/theme.rs`: light and dark palettes, `ui.theme`, OSC 11 query after the first frame, waiting up to 500 ms for the Device Attributes answer (research R17), `COLORFGBG`, remembered background from data-model.md `TerminalTheme` for the first frame, redraw in place on a different answer, remove the record and redraw without palette colours on no answer, `NO_COLOR` wins, configured colours checked (data-model.md `AgentSpec.color`; research R17; FR-021)
+- [X] T076 [US4] Report configured agent colours below 4.5:1 against the remembered background as warnings in `crates/agent-relay/src/cmd/doctor.rs` (`contracts/config.md`, quickstart 22) (depends on T075)
+- [X] T077 [US4] Implement the screen-reader front-end in `crates/agent-relay/src/plain/`: numbered lines, stdin prompts, no alternate screen or cursor movement, enabled by `--screen-reader` or `ui.screen_reader` (research R17, FR-022)
+- [X] T078 [US4] Add theme, integrate, screen-reader and doctor contrast-warning strings to `locales/en.ftl`
+- [X] T079 [US4] Translate every key of `locales/en.ftl` into `locales/ko.ftl`, keeping `relay-opening` ≤ 500 characters, and turn on `ftl-check` in `.github/workflows/ci.yml` (FR-019, SC-008) (depends on T073, T078)
+- [X] T080 [P] [US4] Add `.github/workflows/release.yml` using dist for the five tier-1 targets with every channel of the constitution: GitHub Releases with checksums, Homebrew tap, Scoop bucket, winget, `cargo install`, and a one-line install script (Constitution Platform & Distribution)
+- [X] T081 [P] [US4] Add `.github/workflows/drift.yml`: scheduled job that installs the latest agent CLIs and runs a smoke conversation where possible (research R12, SC-006)
+- [X] T082 [US4] Write `README.md` install and key-binding sections for each OS and target, the PATH requirement for GUI terminals, masking as best effort, the language and accessibility options (SC-004)
 - [ ] T083 [US4] Manual reach check: quickstart 8 in every target, quickstart 16 with NVDA on Windows and VoiceOver on macOS, and quickstart 23 timed on a clean VM of each tier-1 OS; record results in `specs/001-session-relay/quickstart-results.md` (SC-004, SC-009)
 
 **Checkpoint**: quickstart 8, 9, 14–16, 22, 23 pass; SC-004, SC-008 and SC-009 met

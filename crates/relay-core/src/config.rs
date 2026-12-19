@@ -495,7 +495,6 @@ struct AgentDefaults {
     start: &'static str,
     new: &'static str,
     glyph: &'static str,
-    color: Rgb,
 }
 
 fn defaults(id: AgentId) -> AgentDefaults {
@@ -509,7 +508,6 @@ fn defaults(id: AgentId) -> AgentDefaults {
             start: "claude -n {name} {prompt}",
             new: "claude",
             glyph: "C",
-            color: Rgb(0xb3, 0x5c, 0x00),
         },
         AgentId::Codex => AgentDefaults {
             home: &[".codex"],
@@ -520,7 +518,6 @@ fn defaults(id: AgentId) -> AgentDefaults {
             start: "codex {prompt}",
             new: "codex",
             glyph: "X",
-            color: Rgb(0x1a, 0x7f, 0x37),
         },
         AgentId::Agy => AgentDefaults {
             home: &[".gemini", "antigravity-cli"],
@@ -531,7 +528,6 @@ fn defaults(id: AgentId) -> AgentDefaults {
             start: "agy -i {prompt}",
             new: "agy",
             glyph: "A",
-            color: Rgb(0x1f, 0x5f, 0xd1),
         },
     }
 }
@@ -788,7 +784,7 @@ impl Config {
                     start_cmd: c.start.clone().unwrap_or_else(|| d.start.into()),
                     new_cmd: c.new.clone().unwrap_or_else(|| d.new.into()),
                     resume_cmd,
-                    color: c.color.or(Some(d.color)),
+                    color: c.color,
                     glyph: c.glyph.clone().unwrap_or_else(|| d.glyph.into()),
                 })
             })

@@ -1,6 +1,7 @@
 //! `doctor` command (contracts/cli.md).
 
 use super::Context;
+use crate::tui::theme::color_warnings;
 use relay_core::{index::INDEX_FILE, model::AgentId, state::LaunchStats, text::terminal_line};
 use serde::Serialize;
 use std::{fs, path::PathBuf, process::ExitCode};
@@ -34,6 +35,12 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
             }
         })
         .collect();
+    let colors = color_warnings(
+        &ctx.env,
+        ctx.config.ui.theme,
+        &ctx.paths.state,
+        &ctx.config.agents(&ctx.env),
+    );
     let last_launch = LaunchStats::read(&ctx.paths.state);
     let bytes = fs::metadata(ctx.paths.cache.join(INDEX_FILE)).map_or(0, |m| m.len());
     if json {
@@ -46,6 +53,7 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                 "state": {"path": ctx.paths.state},
                 "last_launch": last_launch,
                 "config_warnings": ctx.config.warnings,
+                "color_warnings": colors,
             })
         );
     } else {
@@ -67,6 +75,20 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                         ("sessions", (agent.sessions as u64).into()),
                         ("warnings", agent.warnings.into()),
                         ("root", root.into()),
+                    ]
+                )
+            );
+        }
+        for warning in &colors {
+            println!(
+                "{}",
+                ctx.lang.t_args(
+                    "doctor-color",
+                    &[
+                        ("agent", warning.agent.display_name().into()),
+                        ("color", warning.color.as_str().into()),
+                        ("ratio", format!("{:.2}", warning.ratio).into()),
+                        ("background", warning.background.as_str().into()),
                     ]
                 )
             );
@@ -158,6 +180,7 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
         }
     }
     let problems = !ctx.config.warnings.is_empty()
+        || !colors.is_empty()
         || reports.iter().any(|a| a.warnings > 0)
         || !reports.iter().any(|a| a.installed);
     ExitCode::from(u8::from(problems))

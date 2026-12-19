@@ -7,9 +7,13 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[package.metadata.dist]
+dist = false
+
 [dependencies]
 relay-core.workspace = true
 serde_json.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
 tempfile.workspace = true
+fluent-syntax.workspace = true

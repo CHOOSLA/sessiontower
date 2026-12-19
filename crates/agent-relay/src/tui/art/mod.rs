@@ -6,6 +6,7 @@ pub mod font;
 pub mod render;
 pub mod svg;
 
+use super::theme::Theme;
 use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 use relay_core::model::Rgb;
 use std::path::Path;
@@ -43,11 +44,21 @@ impl Art {
     }
 
     /// Draws one frame at time `t` (seconds) into `area`. `still` draws the static monogram.
-    pub fn draw(&mut self, buf: &mut Buffer, area: Rect, t: f32, still: bool, color: Rgb) {
+    /// `color` None draws in the terminal's default colour; shaded dots that would fall below
+    /// the contrast ratio on `theme`'s background are drawn in `color` itself.
+    pub fn draw(
+        &mut self,
+        buf: &mut Buffer,
+        area: Rect,
+        t: f32,
+        still: bool,
+        color: Option<Rgb>,
+        theme: &Theme,
+    ) {
         if area.width == 0 || area.height == 0 {
             return;
         }
-        let fg = Color::Rgb(color.0, color.1, color.2);
+        let fg = color.map_or(Color::Reset, |c| Color::Rgb(c.0, c.1, c.2));
         match &self.source {
             Source::Text(text) => centered(buf, area, &[text.as_str()], fg),
             Source::Frames(frames) => {
@@ -71,13 +82,18 @@ impl Art {
                 let phase = std::f32::consts::TAU * t / SWING;
                 let yaw = 0.8 * phase.sin();
                 let pitch = 0.18 + 0.06 * (phase * 0.5).cos();
-                let cells = render::render(model, yaw, pitch, area.width, area.height, color);
+                let base = color.unwrap_or(Rgb(255, 255, 255));
+                let cells = render::render(model, yaw, pitch, area.width, area.height, base);
                 for (i, cell) in cells.into_iter().enumerate() {
-                    let Some((ch, rgb)) = cell else { continue };
+                    let Some((ch, shade)) = cell else { continue };
                     let x = area.x + (i % usize::from(area.width)) as u16;
                     let y = area.y + (i / usize::from(area.width)) as u16;
                     if let Some(c) = buf.cell_mut((x, y)) {
-                        c.set_char(ch).set_fg(Color::Rgb(rgb.0, rgb.1, rgb.2));
+                        c.set_char(ch);
+                        if let Some(base) = color {
+                            let Rgb(r, g, b) = theme.checked(shade).unwrap_or(base);
+                            c.set_fg(Color::Rgb(r, g, b));
+                        }
                     }
                 }
             }
@@ -164,8 +180,22 @@ mod tests {
         let mut art = Art::new("X", None);
         let mut a = Buffer::empty(area);
         let mut b = Buffer::empty(area);
-        art.draw(&mut a, area, 0.3, false, Rgb(200, 100, 0));
-        art.draw(&mut b, area, 1.4, false, Rgb(200, 100, 0));
+        art.draw(
+            &mut a,
+            area,
+            0.3,
+            false,
+            Some(Rgb(200, 100, 0)),
+            &Theme::NONE,
+        );
+        art.draw(
+            &mut b,
+            area,
+            1.4,
+            false,
+            Some(Rgb(200, 100, 0)),
+            &Theme::NONE,
+        );
         assert!(
             text(&a)
                 .chars()
@@ -174,8 +204,22 @@ mod tests {
         assert_ne!(text(&a), text(&b), "the art moves");
         let mut s1 = Buffer::empty(area);
         let mut s2 = Buffer::empty(area);
-        art.draw(&mut s1, area, 0.3, true, Rgb(200, 100, 0));
-        art.draw(&mut s2, area, 2.0, true, Rgb(200, 100, 0));
+        art.draw(
+            &mut s1,
+            area,
+            0.3,
+            true,
+            Some(Rgb(200, 100, 0)),
+            &Theme::NONE,
+        );
+        art.draw(
+            &mut s2,
+            area,
+            2.0,
+            true,
+            Some(Rgb(200, 100, 0)),
+            &Theme::NONE,
+        );
         assert_eq!(text(&s1), text(&s2));
         assert!(text(&s1).contains('█'));
     }
@@ -188,14 +232,21 @@ mod tests {
         let area = Rect::new(0, 0, 20, 5);
         let mut art = Art::new("A", Some(&file));
         let mut buf = Buffer::empty(area);
-        art.draw(&mut buf, area, 0.0, false, Rgb(1, 2, 3));
+        art.draw(&mut buf, area, 0.0, false, None, &Theme::NONE);
         assert!(text(&buf).contains("(o_o)"));
         let mut buf = Buffer::empty(area);
-        art.draw(&mut buf, area, 1.0 / FRAMES_PER_SECOND, false, Rgb(1, 2, 3));
+        art.draw(
+            &mut buf,
+            area,
+            1.0 / FRAMES_PER_SECOND,
+            false,
+            None,
+            &Theme::NONE,
+        );
         assert!(text(&buf).contains("(-_-)"));
         let mut art = Art::new("한", Some(&dir.path().join("missing.frames")));
         let mut buf = Buffer::empty(area);
-        art.draw(&mut buf, area, 0.0, false, Rgb(1, 2, 3));
+        art.draw(&mut buf, area, 0.0, false, None, &Theme::NONE);
         assert!(text(&buf).contains('한'));
     }
 }

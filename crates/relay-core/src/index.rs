@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 /// The index file; the version in the name changes whenever the stored layout or the meaning of
 /// a field (such as the fingerprint) changes, so an old file is never misread.
-pub const INDEX_FILE: &str = "index-v3.bin";
-const OLD_INDEX_FILES: &[&str] = &["index-v1.bin", "index-v2.bin"];
+pub const INDEX_FILE: &str = "index-v4.bin";
+const OLD_INDEX_FILES: &[&str] = &["index-v1.bin", "index-v2.bin", "index-v3.bin"];
 type EntryKey = (AgentId, PathBuf);
 
 #[derive(Debug, Serialize, Deserialize)]

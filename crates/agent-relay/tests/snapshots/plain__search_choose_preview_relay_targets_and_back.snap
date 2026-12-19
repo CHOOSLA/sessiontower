@@ -1,0 +1,29 @@
+---
+source: crates/agent-relay/tests/plain.rs
+expression: "stable(&home, &first.stdout)"
+---
+agent-relay, screen-reader mode. Sessions are listed newest first.
+2 sessions:
+1. Claude Code · Fix login redirect · app · N d ago
+2. Claude Code · Write release notes · app · N d ago
+Type a number to choose a session, words to search, n for a new session, or q to quit: 2 sessions:
+1. Claude Code · Fix login redirect · app · N d ago
+2. Claude Code · Write release notes · app · N d ago
+Type a number to choose a session, words to search, n for a new session, or q to quit: 1 session:
+1. Claude Code · Fix login redirect · app · N d ago
+Type a number to choose a session, words to search, n for a new session, or q to quit: Claude Code · Fix login redirect · app · N d ago
+Type r to resume, t to relay to another agent, p to preview, b to go back, or q to quit: Claude Code · Fix login redirect · aaa11111
+<temp>/app
+2026-12-08T01:02:03Z → 2026-12-08T01:02:03Z · 1 user turns
+
+User · 2026-12-08T01:02:03Z
+about Fix login redirect
+
+Assistant · 2026-12-08T01:02:03Z
+done
+Type r to resume, t to relay to another agent, p to preview, b to go back, or q to quit: Relay to:
+1. Codex
+2. Claude Code · new session
+Type the number of an agent, or b to go back: Type r to resume, t to relay to another agent, p to preview, b to go back, or q to quit: 1 session:
+1. Claude Code · Fix login redirect · app · N d ago
+Type a number to choose a session, words to search, n for a new session, or q to quit:

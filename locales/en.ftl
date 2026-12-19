@@ -106,3 +106,16 @@ plain-relay-to = Relay to:
 plain-new-with = New session with:
 plain-agent-choose = Type the number of an agent, or b to go back:
 plain-invalid = That is not one of the choices.
+skill-none = No agent to install the skill for: none of the chosen agents is installed or has a home folder here.
+skill-dry-run = Dry run: nothing is written.
+skill-would-write = { $agent }: would write the skill to { $folder }
+skill-would-upgrade = { $agent }: would update the skill in { $folder }
+skill-written = { $agent }: skill written to { $folder }
+skill-upgraded = { $agent }: skill updated in { $folder }
+skill-current = { $agent }: the skill in { $folder } is up to date
+skill-foreign = { $agent }: { $folder } exists and was not written by agent-relay; nothing written there
+skill-edited = { $agent }: { $file } in { $folder } was changed or removed since agent-relay wrote it; nothing written there
+skill-io = { $agent }: could not write the skill to { $folder }. { $detail }
+doctor-skill-outdated = Skill warning · the { $agent } skill in { $folder } is older than this agent-relay; run agent-relay skill install
+skill-newer = { $agent }: the skill in { $folder } was written by a newer agent-relay; left as it is
+skill-disabled = { $agent } is turned off in the config (agents.{ $id }.enabled = false); nothing written for it

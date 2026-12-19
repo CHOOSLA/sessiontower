@@ -101,3 +101,16 @@ plain-relay-to = 넘길 곳:
 plain-new-with = 새 세션을 열 에이전트:
 plain-agent-choose = 에이전트 번호를 입력하거나 돌아가려면 b 를 입력하세요:
 plain-invalid = 고를 수 있는 항목이 아닙니다.
+skill-none = 스킬을 설치할 에이전트가 없습니다. 고른 에이전트 중 이 기기에 설치됐거나 홈 폴더가 있는 것이 없습니다.
+skill-dry-run = 시험 실행입니다. 아무것도 쓰지 않습니다.
+skill-would-write = { $agent }: { $folder }에 스킬을 쓸 예정입니다
+skill-would-upgrade = { $agent }: { $folder }의 스킬을 새 버전으로 바꿀 예정입니다
+skill-written = { $agent }: { $folder }에 스킬을 썼습니다
+skill-upgraded = { $agent }: { $folder }의 스킬을 새 버전으로 바꿨습니다
+skill-current = { $agent }: { $folder }의 스킬이 최신입니다
+skill-foreign = { $agent }: { $folder } 폴더는 agent-relay가 만든 것이 아니라서 아무것도 쓰지 않았습니다
+skill-edited = { $agent }: { $folder }의 { $file } 파일이 agent-relay가 쓴 뒤 바뀌었거나 지워져서 아무것도 쓰지 않았습니다
+skill-io = { $agent }: { $folder }에 스킬을 쓰지 못했습니다. { $detail }
+doctor-skill-outdated = 스킬 경고 · { $folder }의 { $agent } 스킬이 지금 agent-relay보다 오래됐습니다. agent-relay skill install을 실행하세요
+skill-newer = { $agent }: { $folder }의 스킬은 더 새 agent-relay가 쓴 것이라 그대로 두었습니다
+skill-disabled = { $agent }는 설정에서 꺼져 있어서(agents.{ $id }.enabled = false) 아무것도 쓰지 않았습니다

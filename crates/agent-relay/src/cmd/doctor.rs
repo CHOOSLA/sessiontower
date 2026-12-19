@@ -1,10 +1,16 @@
 //! `doctor` command (contracts/cli.md).
 
-use super::Context;
+use super::{Context, skill};
 use crate::tui::theme::color_warnings;
 use relay_core::{index::INDEX_FILE, model::AgentId, state::LaunchStats, text::terminal_line};
 use serde::Serialize;
 use std::{fs, path::PathBuf, process::ExitCode};
+
+#[derive(Serialize)]
+struct SkillWarning {
+    agent: AgentId,
+    folder: PathBuf,
+}
 
 #[derive(Serialize)]
 struct AgentReport {
@@ -18,9 +24,8 @@ struct AgentReport {
 
 pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
     let refresh = ctx.refresh();
-    let reports: Vec<_> = ctx
-        .config
-        .agents(&ctx.env)
+    let agents = ctx.config.agents(&ctx.env);
+    let reports: Vec<_> = agents
         .iter()
         .map(|agent| {
             let rows = refresh.sessions.iter().filter(|row| row.agent == agent.id);
@@ -35,12 +40,17 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
             }
         })
         .collect();
-    let colors = color_warnings(
-        &ctx.env,
-        ctx.config.ui.theme,
-        &ctx.paths.state,
-        &ctx.config.agents(&ctx.env),
-    );
+    let colors = color_warnings(&ctx.env, ctx.config.ui.theme, &ctx.paths.state, &agents);
+    // Installed skills older than this binary (contracts/skill.md); edited or foreign folders
+    // are the user's and are not reported.
+    let skills: Vec<_> = agents
+        .iter()
+        .map(|a| SkillWarning {
+            agent: a.id,
+            folder: skill::folder(a),
+        })
+        .filter(|w| skill::state(&w.folder) == skill::State::Outdated)
+        .collect();
     let last_launch = LaunchStats::read(&ctx.paths.state);
     let bytes = fs::metadata(ctx.paths.cache.join(INDEX_FILE)).map_or(0, |m| m.len());
     if json {
@@ -54,6 +64,7 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                 "last_launch": last_launch,
                 "config_warnings": ctx.config.warnings,
                 "color_warnings": colors,
+                "skill_warnings": skills,
             })
         );
     } else {
@@ -89,6 +100,19 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                         ("color", warning.color.as_str().into()),
                         ("ratio", format!("{:.2}", warning.ratio).into()),
                         ("background", warning.background.as_str().into()),
+                    ]
+                )
+            );
+        }
+        for warning in &skills {
+            let folder = warning.folder.to_string_lossy();
+            println!(
+                "{}",
+                ctx.lang.t_args(
+                    "doctor-skill-outdated",
+                    &[
+                        ("agent", warning.agent.display_name().into()),
+                        ("folder", terminal_line(&folder).into()),
                     ]
                 )
             );
@@ -181,6 +205,7 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
     }
     let problems = !ctx.config.warnings.is_empty()
         || !colors.is_empty()
+        || !skills.is_empty()
         || reports.iter().any(|a| a.warnings > 0)
         || !reports.iter().any(|a| a.installed);
     ExitCode::from(u8::from(problems))

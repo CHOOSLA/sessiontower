@@ -15,5 +15,5 @@ with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` get the skill in the right place, and
   `agent-relay list --json`, `agent-relay search <query> --json`, and
   `agent-relay show <ref> --transcript [--page N]` (read every page).
 - Contains no parsing logic and no paths to agent stores (Constitution VI).
-- Versioned with the JSON schema MAJOR; `doctor` warns when an installed skill is older than
-  the binary's schema.
+- Versioned with the JSON schema MAJOR and the agent-relay version; `doctor` warns when an
+  installed skill is older than the binary. One written by a newer agent-relay is left alone.

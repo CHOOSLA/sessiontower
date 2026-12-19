@@ -79,6 +79,15 @@ accidental exposure. A secret in a format it does not recognise is passed on unc
 at a conversation before you relay it if it held credentials. You can add your own patterns
 with `relay.extra_secret_patterns`. The agents' own files are never changed.
 
+## Agent skill
+
+`agent-relay skill install` adds an optional `agent-relay` skill to Claude Code, Codex and
+Antigravity, so you can ask an agent for "the Codex session about login" and it finds and reads
+it through the same commands. Relaying works without it. The command writes only into a folder
+that does not exist yet, or updates one it wrote itself that you have not changed; anything
+else is left alone and reported. `--dry-run` shows the folders first, and `--agent codex` limits
+it to one agent. `doctor` warns when an installed skill is older than the binary.
+
 ## Language and accessibility
 
 The interface and the relay opening message follow your OS language. English and Korean are

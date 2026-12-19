@@ -219,14 +219,14 @@ release channels and install docs.
 
 ### Tests for User Story 5
 
-- [ ] T084 [P] [US5] `skill install` tests in `crates/agent-relay/tests/cli_skill.rs`: absent folder → written with marker; unchanged marker → upgraded; edited file or foreign folder → exit 6 and nothing written; `--dry-run` names each agent's skill folder (data-model.md `SkillMarker`, `AgentSpec.skill_dir`)
+- [X] T084 [P] [US5] `skill install` tests in `crates/agent-relay/tests/cli_skill.rs`: absent folder → written with marker; unchanged marker → upgraded; edited file or foreign folder → exit 6 and nothing written; `--dry-run` names each agent's skill folder (data-model.md `SkillMarker`, `AgentSpec.skill_dir`)
 
 ### Implementation for User Story 5
 
-- [ ] T085 [P] [US5] Write `skills/agent-relay/SKILL.md` per `contracts/skill.md`: triggers, only `list --json`, `search --json`, `show --transcript [--page N]`, no parsing or store paths
-- [ ] T086 [US5] Implement `skill install [--agent A]... [--dry-run]` in `crates/agent-relay/src/cmd/skill.rs`: skill folders from data-model.md `AgentSpec.skill_dir`, marker with sha256 list (data-model.md `SkillMarker`), exit 6 cases (research R9) (depends on T085)
-- [ ] T087 [US5] Report data-model.md `AgentSpec.skill_installed` and an outdated-skill warning in `crates/agent-relay/src/cmd/doctor.rs`
-- [ ] T088 [US5] Add skill-install and outdated-skill strings to `locales/en.ftl` and their translations to `locales/ko.ftl` so `ftl-check` stays green (SC-008)
+- [X] T085 [P] [US5] Write `skills/agent-relay/SKILL.md` per `contracts/skill.md`: triggers, only `list --json`, `search --json`, `show --transcript [--page N]`, no parsing or store paths
+- [X] T086 [US5] Implement `skill install [--agent A]... [--dry-run]` in `crates/agent-relay/src/cmd/skill.rs`: skill folders from data-model.md `AgentSpec.skill_dir`, marker with sha256 list (data-model.md `SkillMarker`), exit 6 cases (research R9) (depends on T085)
+- [X] T087 [US5] Report data-model.md `AgentSpec.skill_installed` and an outdated-skill warning in `crates/agent-relay/src/cmd/doctor.rs`
+- [X] T088 [US5] Add skill-install and outdated-skill strings to `locales/en.ftl` and their translations to `locales/ko.ftl` so `ftl-check` stays green (SC-008)
 
 **Checkpoint**: quickstart 12 and 24 (skill line) pass
 

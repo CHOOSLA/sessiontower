@@ -16,6 +16,7 @@ dependencies = [
  "relay-core",
  "serde",
  "serde_json",
+ "sha2",
  "shlex",
  "tempfile",
  "windows-sys 0.61.2",

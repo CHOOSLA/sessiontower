@@ -144,7 +144,7 @@ pub enum SkillAction {
     /// Create `agent-relay/` in agents' skill folders.
     Install {
         #[arg(long = "agent", value_name = "A")]
-        agents: Vec<String>,
+        agents: Vec<relay_core::model::AgentId>,
         #[arg(long)]
         dry_run: bool,
     },

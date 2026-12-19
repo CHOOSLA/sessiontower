@@ -154,12 +154,6 @@ pub(crate) fn refresh_index(
     result
 }
 
-/// Placeholder used until a command is implemented.
-pub(crate) fn not_implemented(name: &str) -> ExitCode {
-    eprintln!("agent-relay: `{name}` is not implemented yet");
-    ExitCode::from(1)
-}
-
 pub fn run(cli: Cli, started: Instant) -> ExitCode {
     let context = Context::new(&cli.global);
     if cli.bench.is_some() && cli.command.is_some() {
@@ -208,7 +202,9 @@ pub fn run(cli: Cli, started: Instant) -> ExitCode {
         }) => relay::run(&context, &reference, to, print),
         Some(Command::New { agent, cwd, print }) => new::run(&context, agent, cwd, print),
         Some(Command::Integrate { target }) => integrate::run(target),
-        Some(Command::Skill { .. }) => skill::run(),
+        Some(Command::Skill {
+            action: crate::SkillAction::Install { agents, dry_run },
+        }) => skill::install(&context, &agents, dry_run),
         Some(Command::Doctor { json }) => doctor::run(&context, json),
     }
 }

@@ -168,6 +168,10 @@ CI budget check (Constitution IV, SC-002, SC-005).
 
 ## SkillMarker (in the skill folder)
 
-`<agent skill dir>/agent-relay/.agent-relay-skill` — { schema_version, files: [{path,
-sha256}] } written by `skill install`; an upgrade proceeds only if every listed file still has
-its recorded hash (research R9).
+`<agent skill dir>/agent-relay/.agent-relay-skill` — { schema_version, version, files: [{path,
+sha256}] } written by `skill install`; `version` is the agent-relay version that wrote it. An
+upgrade proceeds only if every listed file still has its recorded hash (or this binary's
+content, left by an upgrade interrupted before the marker), no file this version adds is
+already there, and nothing in the folder is a link (research R9). A marker newer than the binary,
+by schema or version, is left alone and not reported, so machines sharing a synced skill folder
+never downgrade it.

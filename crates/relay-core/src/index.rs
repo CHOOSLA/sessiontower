@@ -38,6 +38,12 @@ struct IndexEntry {
     title: String,
     cwd: Option<PathBuf>,
     is_subagent: bool,
+    /// Set by the scan that continued this file from its cached entry: that entry's stamp and
+    /// parse offset. The bytes before the offset passed the same check the scan trusts
+    /// (`fingerprint`), so a copy no longer than that compares as it did. Not stored, and
+    /// cleared when the entry is reused: it describes this refresh's scan.
+    #[serde(skip)]
+    grew_from: Option<(Stamp, u64)>,
 }
 
 /// Whether the shorter of two copies of a session is a prefix of the longer one, as found when
@@ -278,10 +284,15 @@ impl Index {
             let Job { agent, found, old } = job;
             let mut entry = match scanned {
                 Ok(Some(entry)) => entry,
-                Ok(None) => old.expect("unchanged file had a cached entry"),
+                Ok(None) => {
+                    let mut entry = old.expect("unchanged file had a cached entry");
+                    entry.grew_from = None;
+                    entry
+                }
                 Err(_) => {
                     *store_warnings.entry(agent).or_default() += 1;
                     let Some(mut entry) = old else { continue };
+                    entry.grew_from = None;
                     // Parsed by other code: a stamp no file has makes the next refresh
                     // parse it, though the file has not changed.
                     if !reuse {
@@ -322,8 +333,19 @@ impl Index {
             for (key, entry) in copies.iter().filter(|(key, _)| key != &longest.0) {
                 let pair = ((*key).clone(), longest.0.clone());
                 let (short, long) = (stamp(entry), stamp(longest.1));
+                // A copy in use grows on every refresh; reading the shorter one each time is
+                // what the kept result avoids, so growth by appending keeps it too.
+                // A kept divergence stands for the same reason.
+                let grew = |check: &PrefixCheck| {
+                    longest
+                        .1
+                        .grew_from
+                        .is_some_and(|(from, offset)| from == check.long && offset >= entry.size)
+                };
                 let check = match self.prefixes.remove(&pair) {
-                    Some(check) if check.short == short && check.long == long => Some(check),
+                    Some(check) if check.short == short && (check.long == long || grew(&check)) => {
+                        Some(PrefixCheck { long, ..check })
+                    }
                     _ => is_prefix(&key.1, &longest.0.1, entry.size)
                         .ok()
                         .map(|same| PrefixCheck { short, long, same }),
@@ -470,6 +492,7 @@ fn scan_entry(
         title: String::new(),
         cwd: None,
         is_subagent: false,
+        grew_from: append.map(|entry| (stamp(entry), entry.offset)),
     }))
 }
 

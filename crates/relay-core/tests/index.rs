@@ -125,6 +125,74 @@ fn copies_are_compared_again_only_when_one_changes() {
     assert!(diverged(&mut index));
 }
 
+/// A copy in use grows on every refresh. Growth by appending keeps the kept result, so the
+/// shorter copy is not read each time; a rewrite of the longest copy compares them again.
+#[test]
+fn a_copy_that_only_grows_is_not_compared_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = claude(tmp.path());
+    let cache = tmp.path().join("cache");
+    let first = row("aaaa", 1);
+    let short = project(&agent.home, "short", &first);
+    let long = project(&agent.home, "long", &(first + &row("more", 2)));
+    let mut index = Index::load(&cache);
+    let diverged = |index: &mut Index| {
+        index.refresh(std::slice::from_ref(&agent), &cache).sessions[0].diverged
+    };
+    assert!(!diverged(&mut index));
+    index.save(&cache).unwrap();
+    let mut index = Index::load(&cache);
+
+    // The shorter copy now differs, unseen: same size and time. Only a comparison finds it.
+    let before = fs::metadata(&short).unwrap().modified().unwrap();
+    fs::write(&short, row("bbbb", 1)).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&short)
+        .unwrap()
+        .set_modified(before)
+        .unwrap();
+    let mut file = fs::OpenOptions::new().append(true).open(&long).unwrap();
+    file.write_all(row("again", 3).as_bytes()).unwrap();
+    drop(file);
+    assert!(!diverged(&mut index), "an appended copy was compared again");
+    index.save(&cache).unwrap();
+    let mut index = Index::load(&cache);
+    let mut file = fs::OpenOptions::new().append(true).open(&long).unwrap();
+    file.write_all(row("and again", 4).as_bytes()).unwrap();
+    drop(file);
+    assert!(!diverged(&mut index));
+
+    // A longer rewrite of the longest copy is not an append: they are compared.
+    let rewrite = row("aaaa", 1) + &row("other", 2) + &row("again", 3) + &row("and again", 4);
+    let rewrite = rewrite + &row("and more", 5);
+    assert!(rewrite.len() as u64 > fs::metadata(&long).unwrap().len());
+    fs::write(&long, rewrite).unwrap();
+    assert!(diverged(&mut index));
+}
+
+/// The kept result covers only what the scan vouched for: the bytes before its last complete
+/// record. A shorter copy that ends past that is compared again when the longest one grows.
+#[test]
+fn a_copy_ending_past_the_parsed_part_is_compared_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = claude(tmp.path());
+    let cache = tmp.path().join("cache");
+    let (first, second) = (row("first", 1), row("second", 2));
+    let half = &second[..second.len() / 2];
+    project(&agent.home, "short", &(first.clone() + half));
+    let long = project(&agent.home, "long", &(first.clone() + half + "zz"));
+    let mut index = Index::load(&cache);
+    let diverged = |index: &mut Index| {
+        index.refresh(std::slice::from_ref(&agent), &cache).sessions[0].diverged
+    };
+    assert!(!diverged(&mut index));
+    // The parsed part (the first record) is unchanged, so the scan continues; what follows
+    // differs from the shorter copy.
+    fs::write(&long, first + &row("other!", 2) + &row("third", 3)).unwrap();
+    assert!(diverged(&mut index));
+}
+
 /// The first frame decodes only the rows stored ahead of the index; they are the index's rows
 /// without the message texts, which come with the index.
 #[test]

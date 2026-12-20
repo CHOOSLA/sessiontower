@@ -202,7 +202,12 @@ formats is officially documented, hence fixtures (Constitution III).
   either file's size or modification time changes, because stores with many copies made every
   refresh read gigabytes (4.3 GB for 163 sessions with copies on one real store). Like the
   scan, this trusts the stamps: a rewrite that keeps both is not seen. A copy still being
-  written to changes its stamp on every append, so its pair is compared again each refresh.
+  written to changes its stamp on every append; when the scan continued it from its cached
+  entry and the shorter copy ends before the old parse offset, the result is kept too, so a
+  relocated session in use is not compared on every refresh. That also trusts the scan's
+  `fingerprint` of the bytes before the offset (their first 4 KiB and last 64 KiB): a growing
+  rewrite that keeps both windows hides a divergence until the next full comparison. Resume
+  compares the bytes again before it writes (`extend_prefix`), so no data is lost.
 - **Sessions from other machines**: out of v1 (spec Clarifications Q4). Neither Claude Code nor
   Codex syncs history natively, and third-party sync tools differ in layout and path rewriting
   (claude-code-sync, claude-session-sync, codex-claude-transfer, codexSync, …), so the tool

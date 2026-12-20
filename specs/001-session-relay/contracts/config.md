@@ -6,7 +6,8 @@ Every key is optional; absent file = defaults.
 
 ```toml
 [ui]
-language = "auto"        # auto = OS setting; or a tag like "en", "ko" (UI and relay message)
+language = "auto"        # auto = OS setting; or a tag like "en", "ko" (UI and relay message);
+                         # a tag with no translation gives English and a doctor warning
 theme = "auto"           # auto | dark | light (auto asks the terminal for its background on every
                          # launch; dark/light declare it, and the palette is checked against black/white)
 screen_reader = false    # plain line-by-line front-end; implies reduce_motion

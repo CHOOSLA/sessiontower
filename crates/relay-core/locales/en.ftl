@@ -24,6 +24,7 @@ config-not-table = { $path }: expected a table
 config-unknown-agent = { $path }: unknown agent
 config-unknown-section = { $path }: unknown section
 config-unknown-key = { $path }: unknown key or invalid value; ignored
+config-untranslated = ui.language: there is no translation for `{ $lang }`, so English is used
 config-typed-key = { $path }: `{ $key }` is a typed character; it stays in the filter and the default `{ $default }` is kept
 config-bad-regex = relay.extra_secret_patterns: `{ $pattern }` is not a valid regex; skipped
 error-session-id = The session ID has characters that agent session IDs never contain.

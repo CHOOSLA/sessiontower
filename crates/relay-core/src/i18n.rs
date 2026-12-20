@@ -1,8 +1,8 @@
 //! Fluent strings and language choice (research R16, FR-019).
 //!
-//! Language order: `--lang` → `ui.language` (unless `auto`) → OS setting → English. Matching
-//! is by primary tag (`ko-KR` → `ko`). A key missing from the chosen language falls back to
-//! English on its own.
+//! Language: `--lang`, else `ui.language` (unless `auto`), else the OS setting. The first one
+//! given decides; without a translation file it is English. Matching is by primary tag
+//! (`ko-KR` → `ko`). A key missing from the chosen language falls back to English on its own.
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use std::{fmt, io};
@@ -31,18 +31,31 @@ pub fn primary_tag(tag: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// Picks the language tag to use from the command line, config and OS, in that order.
+/// A language the user chose, as opposed to `auto` (any case) or nothing.
+fn given(tag: &&str) -> bool {
+    let tag = primary_tag(tag.trim());
+    !tag.is_empty() && tag != "auto"
+}
+
+fn translated(tag: &str) -> bool {
+    let tag = primary_tag(tag.trim());
+    SHIPPED.iter().any(|(lang, _)| *lang == tag)
+}
+
+/// A chosen language that has no translation file, so English is shown (for config warnings).
+pub fn untranslated(tag: &str) -> bool {
+    given(&tag) && !translated(tag)
+}
+
+/// Picks the language tag from the command line, else config, else the OS. The first one given
+/// decides: a language without a translation file is shown in English, not in the next one, so
+/// choosing German on a Korean system gives English (research R16).
 pub fn choose_language(cli: Option<&str>, config: &str, os: Option<&str>) -> String {
-    let available = |t: &str| SHIPPED.iter().any(|(l, _)| *l == t);
-    let candidates = [
-        cli.map(primary_tag),
-        (!config.is_empty() && config != "auto").then(|| primary_tag(config)),
-        os.map(primary_tag),
-    ];
-    candidates
-        .into_iter()
-        .flatten()
-        .find(|t| available(t))
+    cli.filter(given)
+        .or(Some(config).filter(given))
+        .or(os)
+        .filter(|tag| translated(tag))
+        .map(|tag| primary_tag(tag.trim()))
         .unwrap_or_else(|| "en".to_string())
 }
 
@@ -230,6 +243,14 @@ mod tests {
         assert_eq!(choose_language(None, "auto", Some("ko_KR.UTF-8")), "ko");
         assert_eq!(choose_language(None, "auto", Some("fr-FR")), "en");
         assert_eq!(choose_language(Some("xx"), "auto", None), "en");
+        // A chosen language without a file is English, not the OS language.
+        assert_eq!(choose_language(Some("de"), "auto", Some("ko-KR")), "en");
+        assert_eq!(choose_language(None, "de", Some("ko-KR")), "en");
+        assert_eq!(choose_language(Some("auto"), "auto", Some("ko-KR")), "ko");
+        assert_eq!(choose_language(None, "Auto", Some("ko-KR")), "ko");
+        assert_eq!(choose_language(None, " ko ", Some("en-US")), "ko");
+        assert!(untranslated("kr") && untranslated("de-DE"));
+        assert!(!untranslated("auto") && !untranslated("") && !untranslated("KO"));
     }
 
     #[test]

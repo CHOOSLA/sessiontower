@@ -30,7 +30,8 @@ fn lang_tag(args: &[OsString]) -> Option<&str> {
         if arg == "--" {
             break;
         } else if arg == "--lang" {
-            tag = args.next();
+            // `--lang --help` gives clap no value; the next flag is not a language.
+            tag = args.next().filter(|value| !value.starts_with('-'));
         } else if let Some(value) = arg.strip_prefix("--lang=") {
             tag = Some(value);
         }

@@ -633,7 +633,12 @@ impl Config {
                 "ui" => r.section(section, value, |r, key, v| {
                     let ui = &mut cfg.ui;
                     match key {
-                        "language" => r.string(v).map(|s| ui.language = s),
+                        "language" => r.string(v).map(|s| {
+                            if crate::i18n::untranslated(&s) {
+                                r.warn(Text::new("config-untranslated").arg("lang", s.as_str()));
+                            }
+                            ui.language = s;
+                        }),
                         "theme" => r
                             .choice(
                                 v,

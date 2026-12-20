@@ -24,6 +24,7 @@ config-not-table = { $path }: 테이블이어야 합니다
 config-unknown-agent = { $path }: 모르는 에이전트입니다
 config-unknown-section = { $path }: 모르는 섹션입니다
 config-unknown-key = { $path }: 모르는 키이거나 값이 잘못되어 무시합니다
+config-untranslated = ui.language: `{ $lang }` 번역이 없어 영어로 표시합니다
 config-typed-key = { $path }: `{ $key }` 은(는) 입력되는 글자라 필터에 들어가므로 기본값 `{ $default }` 을(를) 그대로 씁니다
 config-bad-regex = relay.extra_secret_patterns: `{ $pattern }` 은(는) 올바른 정규식이 아니어서 건너뜁니다
 error-session-id = 세션 ID 에 에이전트 세션 ID 에는 없는 문자가 들어 있습니다.

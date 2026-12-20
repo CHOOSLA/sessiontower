@@ -166,6 +166,16 @@ fn unknown_keys_and_bad_toml_are_warnings_not_failures() {
     let cfg = Config::parse("[ui\nlanguage=");
     assert_eq!(cfg.warnings.len(), 1);
     assert_eq!(cfg.ui.language, "auto");
+
+    // A language with no translation is kept (it means English) and reported.
+    let cfg = Config::parse("[ui]\nlanguage = \"kr\"\n");
+    assert_eq!(cfg.ui.language, "kr");
+    assert_eq!(cfg.warnings.len(), 1, "{:?}", cfg.warnings);
+    assert!(cfg.warnings[0].to_string().contains("`kr`"));
+    for fine in ["auto", "Auto", "ko-KR", "en"] {
+        let cfg = Config::parse(&format!("[ui]\nlanguage = \"{fine}\"\n"));
+        assert!(cfg.warnings.is_empty(), "{fine}: {:?}", cfg.warnings);
+    }
 }
 
 #[test]

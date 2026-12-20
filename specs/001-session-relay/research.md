@@ -476,9 +476,13 @@ formats is officially documented, hence fixtures (Constitution III).
   - Strings live in Fluent files (`crates/relay-core/locales/<lang>.ftl`, Project Fluent via
     `fluent-bundle`). `build.rs` embeds every file in that folder, so a new language is one
     new `.ftl` file in a pull request; Fluent handles plurals and word order per language.
-  - Language = `ui.language` from config if set, else the OS setting (`sys-locale`: `LANG` /
-    `LC_ALL` / `LC_MESSAGES` on Unix, the user UI language on Windows and macOS), else English.
-    Matching is by primary tag (`ko-KR` → `ko`). Missing keys fall back to English one by one.
+  - Language = `ui.language` from config if set, else the OS setting (`sys-locale`: `LANGUAGE` /
+    `LC_ALL` / `LC_MESSAGES` / `LANG` on Unix, in that order as `sys-locale` reads them, the
+    user UI language on Windows and macOS), else English; `--lang` comes before all of them.
+    The first one given decides (`auto` in any case means not given): a chosen language
+    without a translation file is shown in English, not in the next one, and `doctor` warns
+    about such a `ui.language`. Matching is by primary tag (`ko-KR` → `ko`). Missing keys
+    fall back to English one by one.
   - The relay opening message is a Fluent message too, so it follows the same language.
   - Relative times ("3 h ago") come from Fluent messages; absolute times use ISO-like
     `YYYY-MM-DD HH:MM` in local time, which reads correctly in every locale.

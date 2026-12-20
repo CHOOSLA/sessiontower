@@ -41,7 +41,7 @@ One or two sentences on what this release is for.
 ### Upgrading
 
 - Config keys renamed or removed, cache files rebuilt on first launch, and whether
-  `agent-relay skill install` should be run again to update the skill.
+  `sessiontower skill install` should be run again to update the skill.
 
 ### Translations
 

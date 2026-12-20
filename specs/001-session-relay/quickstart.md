@@ -16,20 +16,20 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 
 ## Scenarios
 
-1. **Detect** — `agent-relay doctor` lists each installed agent with a session count > 0 and
+1. **Detect** — `sessiontower doctor` lists each installed agent with a session count > 0 and
    0 warnings on fixtures. (FR-001)
-2. **List** — `agent-relay list --json --limit 5` returns sessions from more than one agent,
+2. **List** — `sessiontower list --json --limit 5` returns sessions from more than one agent,
    newest first; on real sessions, ids match what each agent's own picker shows, except that for Antigravity only conversations with a readable transcript are listed (research R5); the JSON matches the shape in
    the CLI contract. On the fixture with a sub-agent transcript, that transcript is not listed
    as a session. (FR-002, FR-010)
-3. **TUI budget** — run `agent-relay` twice on the 1,000-session corpus; after the second run
+3. **TUI budget** — run `sessiontower` twice on the 1,000-session corpus; after the second run
    `doctor --json` shows `last_launch.first_frame_ms` ≤ 50. (SC-001, Constitution IV)
 4. **Filter + preview** — type part of a known title; the session is selected; its preview
-   shows the same last exchanges as `agent-relay show <ref> --brief --json` (`tail`). Narrow the
+   shows the same last exchanges as `sessiontower show <ref> --brief --json` (`tail`). Narrow the
    terminal to 70 columns and press Ctrl+T twice: the preview hides and comes back with the
    same session selected. Then type two words you
    wrote in two different messages of a session whose title contains neither: that session
-   appears with a matching message line under it; `agent-relay search "<words>" --json` returns
+   appears with a matching message line under it; `sessiontower search "<words>" --json` returns
    it with `via_message` set. Select a session whose transcript is about 25 MB for the first
    time, then move away and back to it: `doctor --json` shows `preview_first_max_ms` ≤ 300
    (with `preview_first_bytes` ≈ 25 MB) and `preview_cached_max_ms` ≤ 30.
@@ -42,7 +42,7 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 6. **Relay** — with no skill, MCP server or hook installed in Codex: Tab on a Claude session →
    press Codex's card number → Codex starts in the session folder, runs the load command,
    reads every page, and its first answer names at least one decision, one file path and the
-   next step from the original conversation. `agent-relay relay <ref> --to codex --print`
+   next step from the original conversation. `sessiontower relay <ref> --to codex --print`
    shows the same command; the opening message has no transcript body and is ≤ 1,200
    characters. Run the relay once with the binary installed in a folder whose path contains a
    space and not on PATH: the load command is quoted and the agent still loads every page.
@@ -68,14 +68,14 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
    `resume <ref> --print` and `relay <ref> --to codex --print`: all pass. None of these starts
    an agent (on Unix the tool `exec`s into the agent, whose own traffic would be attributed to
    the same process). Capture on every interface including loopback during these runs: no
-   packet belongs to the `agent-relay` process. (FR-011)
+   packet belongs to the `sessiontower` process. (FR-011)
 10. **Drift** — corrupt one record type in a fixture; `cargo test` fails with the adapter
     and record named; listing the same data still succeeds with `warnings: 1`. (Constitution III)
 11. **Folder scope** — open the TUI from a project folder: sessions of every folder are listed,
     newest first. Press Ctrl+D: only that folder's sessions remain and the header shows it;
     press again: all return with the same session selected. Typing `dir:<part>` narrows by
     folder. (FR-002, FR-017)
-12. **Optional skill** — `agent-relay skill install --agent codex`; in Codex ask for "the
+12. **Optional skill** — `sessiontower skill install --agent codex`; in Codex ask for "the
     Claude session about <topic>": Codex finds it with `search --json` and reads it with
     `show --transcript`. Relay (scenario 6) behaves the same with or without the skill. Edit
     the installed SKILL.md and run `skill install` again: exit 6, file unchanged. (Story 5)
@@ -100,7 +100,7 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
     both palettes and the tinted-background fallback. Launch once in a dark theme, switch the
     terminal to a light theme and launch again: within a second of the first frame the screen
     is redrawn with the light palette. (FR-021, SC-009)
-16. **Screen reader** — `agent-relay --screen-reader`: find a session by typing, choose it by
+16. **Screen reader** — `sessiontower --screen-reader`: find a session by typing, choose it by
     number, relay it to another agent by number; the output has no escape sequences other
     than plain newlines (checked by snapshot). Repeat in a 40×10 terminal: the flow works the
     same. Repeat once with NVDA on Windows and once with

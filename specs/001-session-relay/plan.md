@@ -57,10 +57,10 @@ Antigravity CLI); 9 integration targets.
 |-----------|--------|----------|
 | I. One Binary, Any Terminal | PASS | Single binary; fzf/Python/WezTerm removed; integrations are snippets ([integrations](contracts/integrations.md)) |
 | II. Agent Data Is Read-Only | PASS | Relay writes nothing to the target agent (R6). Two writes into agent areas: the Claude relocation copy, which is the byte-identical copy Principle II's MAY clause permits, when the recorded folder is gone (only adds to an older prefix copy, never writes over a diverged one, announced; R5) and the optional `skill install` (absent folder, or marker-verified unedited upgrade only; R9). Both are guarded as described in R5 and R9. The Antigravity summary DB is never opened in place; a copy in the cache dir is read (R5) |
-| III. Adapters Isolated & Fixture-Tested | PASS | `relay-core/src/adapters/{claude,codex,agy}.rs`; fixtures are miniature store trees incl. side files (R12); insta snapshots; unknown records counted |
+| III. Adapters Isolated & Fixture-Tested | PASS | `sessiontower-core/src/adapters/{claude,codex,agy}.rs`; fixtures are miniature store trees incl. side files (R12); insta snapshots; unknown records counted |
 | IV. Instant by Budget | PASS | Index-first render + background refresh (R3); cached previews drawn without debounce (R4); theme read from state for the first frame, re-checked after it and redrawn in place (R17); `LaunchStats` records first frame, cached preview and animation frame maxima for the CI budget check |
 | V. Local Only | PASS | No network crate dependencies; CI denies `reqwest`/`hyper` via cargo-deny. Cache dir holds only data derived from agent stores. Theme and launch stats are not caches and live in the state dir (data-model). Text leaving for another agent is secret-masked (R15) |
-| VI. One Core, Many Front-Ends | PASS | TUI, screen-reader front-end, CLI, relay transcript and skill all over `relay-core`; skill has no parsing |
+| VI. One Core, Many Front-Ends | PASS | TUI, screen-reader front-end, CLI, relay transcript and skill all over `sessiontower-core`; skill has no parsing |
 | VII. No Borrowed Brands | PASS | Card art = extruded configured glyph or user-supplied art; no third-party outlines in repo |
 
 Post-design re-check (after data-model and contracts, revised 2026-12-09 after an independent
@@ -107,7 +107,7 @@ specs/001-session-relay/
 ```text
 Cargo.toml                      # workspace
 crates/
-├── relay-core/                 # library: no terminal code
+├── sessiontower-core/          # library: no terminal code
 │   └── src/
 │       ├── adapters/           # one file per agent + mod.rs trait Adapter
 │       │   ├── claude.rs       #   discovery, parse, resume/start cmds, relocation guard
@@ -126,7 +126,7 @@ crates/
 │       ├── state.rs            # TerminalTheme, LaunchStats in the state dir
 │       └── model.rs            # Session, Turn, AgentSpec, ListScope
 │   └── tests/                  # fixture, search, relocation, mask, brief, transcript, relay tests
-└── agent-relay/                # binary
+└── sessiontower/               # binary
     └── src/
         ├── main.rs             # clap CLI → commands in contracts/cli.md
         ├── cmd/                # list, search, show, resume, relay, new, integrate, skill, doctor
@@ -140,9 +140,9 @@ crates/
             ├── bench.rs        # hidden --bench mode: scripted keys on TestBackend, writes LaunchStats
             └── art/            # braille z-buffer renderer (ported from handoff-rs), glyph extrusion
     ├── integrations/           # {wezterm.lua,tmux.conf,zellij.kdl,kitty.conf,wt.json,zsh.zsh,bash.sh,fish.fish,pwsh.ps1}
-    ├── skills/agent-relay/SKILL.md
+    ├── skills/sessiontower/SKILL.md
     └── tests/                  # CLI contract tests (assert_cmd), screen-reader and snippet tests
-crates/relay-core/locales/{en.ftl,ko.ftl}   # Fluent strings; build.rs embeds every file (research R16)
+crates/sessiontower-core/locales/{en.ftl,ko.ftl}   # Fluent strings; build.rs embeds every file (research R16)
 fixtures/{claude,codex,agy}/<format-version>/   # miniature store trees incl. side files (R12)
 fixtures/secrets/               # published secret sample set + secret-free sample (SC-007)
 xtask/                          # anonymize fixtures, perf corpus, budget check, ftl-check
@@ -152,8 +152,8 @@ README.md, CHANGELOG.md
 .github/release-notes-template.md
 ```
 
-**Structure Decision**: Two-crate workspace. `relay-core` is the single parser and the only
-place agent formats are known (Constitution VI); `agent-relay` holds CLI + TUI. Integrations
+**Structure Decision**: Two-crate workspace. `sessiontower-core` is the single parser and the only
+place agent formats are known (Constitution VI); `sessiontower` holds CLI + TUI. Integrations
 and the skill are data files, not code.
 
 ## Delivery Phases (for /speckit-tasks)

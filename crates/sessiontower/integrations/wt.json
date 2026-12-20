@@ -1,0 +1,9 @@
+{
+  "actions": [
+    {
+      "command": { "action": "newTab", "commandline": {{SESSIONTOWER}} },
+      "keys": "ctrl+shift+r",
+      "name": "sessiontower"
+    }
+  ]
+}

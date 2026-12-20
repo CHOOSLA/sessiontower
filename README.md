@@ -1,39 +1,39 @@
-# agent-relay
+# sessiontower
 
-One terminal list of your coding-agent sessions: Claude Code, Codex and Antigravity. Type to
+One terminal list of your AI coding-agent sessions: Claude Code, Codex and Antigravity. Type to
 filter, press Enter to resume a session in its own agent and folder, or press Tab to hand it to
 another agent with the conversation attached.
 
-agent-relay is a single binary. It needs none of Python, Node, fzf, tmux or a particular
+sessiontower is a single binary. It needs none of Python, Node, fzf, tmux or a particular
 terminal. It reads the agents' session files and never changes them.
 
 ## Install
 
 | OS | Command |
 |----|---------|
-| macOS, Linux | `curl --proto '=https' --tlsv1.2 -LsSf https://github.com/CHOOSLA/agent-relay/releases/latest/download/agent-relay-installer.sh \| sh` |
-| Windows | `powershell -ExecutionPolicy Bypass -c "irm https://github.com/CHOOSLA/agent-relay/releases/latest/download/agent-relay-installer.ps1 \| iex"` |
-| Homebrew | `brew install CHOOSLA/tap/agent-relay` |
-| Scoop | `scoop bucket add choosla https://github.com/CHOOSLA/scoop-bucket` then `scoop install agent-relay` |
-| winget | `winget install CHOOSLA.agent-relay` |
-| Cargo | `cargo install --locked --git https://github.com/CHOOSLA/agent-relay agent-relay` |
+| macOS, Linux | `curl --proto '=https' --tlsv1.2 -LsSf https://github.com/CHOOSLA/sessiontower/releases/latest/download/sessiontower-installer.sh \| sh` |
+| Windows | `powershell -ExecutionPolicy Bypass -c "irm https://github.com/CHOOSLA/sessiontower/releases/latest/download/sessiontower-installer.ps1 \| iex"` |
+| Homebrew | `brew install CHOOSLA/tap/sessiontower` |
+| Scoop | `scoop bucket add choosla https://github.com/CHOOSLA/scoop-bucket` then `scoop install sessiontower` |
+| winget | `winget install CHOOSLA.sessiontower` |
+| Cargo | `cargo install --locked --git https://github.com/CHOOSLA/sessiontower sessiontower` |
 
 Release archives for Windows x86_64, macOS (Apple silicon and Intel) and Linux x86_64 and
-aarch64 (static musl) are on the [releases page](https://github.com/CHOOSLA/agent-relay/releases),
+aarch64 (static musl) are on the [releases page](https://github.com/CHOOSLA/sessiontower/releases),
 each with a `.sha256` checksum.
 
-Run `agent-relay doctor` afterwards. It shows which agents it found, where their sessions are
+Run `sessiontower doctor` afterwards. It shows which agents it found, where their sessions are
 and how many it could read.
 
 ## Use
 
 ```sh
-agent-relay                    # the list
-agent-relay list --json        # sessions newest first, for scripts and other agents
-agent-relay search login bug   # same matching as the list filter
-agent-relay show claude:1f3a   # preview; --transcript for the whole conversation
-agent-relay resume claude:1f3a
-agent-relay relay claude:1f3a --to codex
+sessiontower                    # the list
+sessiontower list --json        # sessions newest first, for scripts and other agents
+sessiontower search login bug   # same matching as the list filter
+sessiontower show claude:1f3a   # preview; --transcript for the whole conversation
+sessiontower resume claude:1f3a
+sessiontower relay claude:1f3a --to codex
 ```
 
 In the list, Enter resumes, Tab opens the agent picker to relay, Ctrl+O starts a new session in
@@ -42,7 +42,7 @@ filter matches folders. All keys are in [keys.md](specs/001-session-relay/contra
 
 ## Key bindings
 
-`agent-relay integrate <target>` prints a snippet that opens the list on a key press in the
+`sessiontower integrate <target>` prints a snippet that opens the list on a key press in the
 current folder. Paste it into the file named below.
 
 | Target | Where the snippet goes | Key |
@@ -57,12 +57,12 @@ current folder. Paste it into the file named below.
 | `fish` | `~/.config/fish/config.fish` | Ctrl+X, then R |
 | `pwsh` | `$PROFILE` | Ctrl+X, then R |
 
-For example, `agent-relay integrate zsh >> ~/.zshrc`.
+For example, `sessiontower integrate zsh >> ~/.zshrc`.
 
 Terminals you start from the desktop (WezTerm, kitty, Windows Terminal) often do not see the
 PATH your shell sets, such as Homebrew's folder on macOS. Their snippets therefore call
-agent-relay by the absolute path it had when you ran `integrate`. If you move the binary, run
-`integrate` again. The other snippets call `agent-relay`, which must be on your shell's PATH.
+sessiontower by the absolute path it had when you ran `integrate`. If you move the binary, run
+`integrate` again. The other snippets call `sessiontower`, which must be on your shell's PATH.
 
 Popups (tmux, Zellij) and shell widgets close when the agent exits. Tabs keep a shell open in the
 session folder afterwards; set `launch.after_exit = "close"` to close them instead. Windows
@@ -72,7 +72,7 @@ shell's current folder.
 ## Relaying a session
 
 When you relay a session, the target agent starts with a short opening message. That message
-tells it to run `agent-relay show <ref> --transcript` and read the conversation from there. The
+tells it to run `sessiontower show <ref> --transcript` and read the conversation from there. The
 printed transcript masks common secret formats, such as API keys, access tokens, private keys
 and `password=` assignments, as `[secret masked]`. Masking is a best effort that reduces
 accidental exposure. A secret in a format it does not recognise is passed on unchanged, so look
@@ -81,7 +81,7 @@ with `relay.extra_secret_patterns`. The agents' own files are never changed.
 
 ## Agent skill
 
-`agent-relay skill install` adds an optional `agent-relay` skill to Claude Code, Codex and
+`sessiontower skill install` adds an optional `sessiontower` skill to Claude Code, Codex and
 Antigravity, so you can ask an agent for "the Codex session about login" and it finds and reads
 it through the same commands. Relaying works without it. The command writes only into a folder
 that does not exist yet, or updates one it wrote itself that you have not changed; anything
@@ -105,8 +105,8 @@ ratio against the background. If a colour falls short, the default text colour i
 ## Configuration
 
 Everything works without a config file. To change something, create `config.toml` in
-`~/.config/agent-relay/` (macOS also accepts `~/Library/Application Support/agent-relay/`,
-Windows uses `%APPDATA%\agent-relay\`), or point `AGENT_RELAY_CONFIG` at a file. Every key is
+`~/.config/sessiontower/` (macOS also accepts `~/Library/Application Support/sessiontower/`,
+Windows uses `%APPDATA%\sessiontower\`), or point `SESSIONTOWER_CONFIG` at a file. Every key is
 listed in [config.md](specs/001-session-relay/contracts/config.md).
 
 ## License

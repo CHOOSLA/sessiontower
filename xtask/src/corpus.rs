@@ -1,6 +1,6 @@
 use crate::anonymize::{SummaryRow, write_summaries};
-use relay_core::adapters::{ScanState, adapter, scan_file};
-use relay_core::model::AgentId;
+use sessiontower_core::adapters::{ScanState, adapter, scan_file};
+use sessiontower_core::model::AgentId;
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};

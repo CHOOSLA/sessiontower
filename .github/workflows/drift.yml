@@ -18,7 +18,7 @@ jobs:
     env:
       CLAUDE_CONFIG_DIR: ${{ github.workspace }}/../homes/claude
       CODEX_HOME: ${{ github.workspace }}/../homes/codex
-      AGENT_RELAY_CONFIG: ${{ github.workspace }}/../homes/config.toml
+      SESSIONTOWER_CONFIG: ${{ github.workspace }}/../homes/config.toml
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
@@ -33,7 +33,7 @@ jobs:
           claude --version
           codex --version
           mkdir -p "$CLAUDE_CONFIG_DIR" "$CODEX_HOME"
-          printf '[launch]\nuse_shell = false\n[agents.agy]\nenabled = false\n' > "$AGENT_RELAY_CONFIG"
+          printf '[launch]\nuse_shell = false\n[agents.agy]\nenabled = false\n' > "$SESSIONTOWER_CONFIG"
       - name: Build
         run: cargo build --release --locked
       - name: Claude Code conversation
@@ -52,7 +52,7 @@ jobs:
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "::error::$msg"; exit 1; fi
             echo "::warning::$msg"
           fi
-          bin=target/release/agent-relay
+          bin=target/release/sessiontower
           report=$("$bin" doctor --json || true)
           echo "$report" | jq '.agents'
           for agent in claude codex; do

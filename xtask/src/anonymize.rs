@@ -15,8 +15,8 @@
 //! only the anonymised ids, placeholder titles, mapped folders and sub-agent links.
 
 use regex::Regex;
-use relay_core::mask::Masker;
 use serde_json::Value;
+use sessiontower_core::mask::Masker;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};

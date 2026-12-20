@@ -28,7 +28,7 @@ jobs:
         id: sum
         run: |
           set -euo pipefail
-          asset=agent-relay-x86_64-pc-windows-msvc.zip
+          asset=sessiontower-x86_64-pc-windows-msvc.zip
           gh release download "${{ steps.release.outputs.tag }}" -R "$GITHUB_REPOSITORY" -p "$asset.sha256"
           echo "sha256=$(cut -d' ' -f1 "$asset.sha256")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -45,22 +45,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p bucket
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/agent-relay-x86_64-pc-windows-msvc.zip"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/sessiontower-x86_64-pc-windows-msvc.zip"
           jq -n --arg v "$VERSION" --arg url "$url" --arg sum "$SHA256" --arg home "https://github.com/$GITHUB_REPOSITORY" '{
             version: $v,
-            description: "Find, resume and relay coding-agent sessions from one terminal list",
+            description: "Find, resume and relay AI coding-agent sessions from one terminal list",
             homepage: $home,
             license: "MIT OR Apache-2.0",
             architecture: { "64bit": { url: $url, hash: $sum } },
-            bin: "agent-relay.exe",
+            bin: "sessiontower.exe",
             checkver: { github: $home },
             autoupdate: { architecture: { "64bit": {
-              url: ($home + "/releases/download/v$version/agent-relay-x86_64-pc-windows-msvc.zip"),
+              url: ($home + "/releases/download/v$version/sessiontower-x86_64-pc-windows-msvc.zip"),
               hash: { url: "$url.sha256" }
             } } }
-          }' > bucket/agent-relay.json
+          }' > bucket/sessiontower.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add bucket/agent-relay.json
-          git commit -m "agent-relay $VERSION" || exit 0
+          git add bucket/sessiontower.json
+          git commit -m "sessiontower $VERSION" || exit 0
           git push

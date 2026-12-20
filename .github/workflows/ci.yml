@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           for closure in parser brief; do
-            RELAY_CORE_CLOSURE=$closure cargo check -p relay-core --lib --locked
+            SESSIONTOWER_CORE_CLOSURE=$closure cargo check -p sessiontower-core --lib --locked
           done
       - name: The crates package on their own (embedded files live inside them)
         run: cargo package --workspace --exclude xtask --locked
@@ -32,7 +32,7 @@ jobs:
         # folder may hold only these Rust sources, never images, outlines or bundled assets.
         run: |
           set -euo pipefail
-          dir=crates/agent-relay/src/tui/art
+          dir=crates/sessiontower/src/tui/art
           allowed="font.rs mod.rs render.rs svg.rs"
           found=$(cd "$dir" && find . -type f | sed 's|^\./||' | sort | tr '\n' ' ' | sed 's/ $//')
           if [ "$found" != "$allowed" ]; then

@@ -1,17 +1,17 @@
 [workspace]
 resolver = "3"
-members = ["crates/relay-core", "crates/agent-relay", "xtask"]
+members = ["crates/sessiontower-core", "crates/sessiontower", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/CHOOSLA/agent-relay"
-homepage = "https://github.com/CHOOSLA/agent-relay"
+repository = "https://github.com/CHOOSLA/sessiontower"
+homepage = "https://github.com/CHOOSLA/sessiontower"
 
 [workspace.dependencies]
-relay-core = { path = "crates/relay-core", version = "0.1.0" }
+sessiontower-core = { path = "crates/sessiontower-core", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 postcard = { version = "1", features = ["use-std"] }

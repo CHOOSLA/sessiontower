@@ -228,8 +228,8 @@ formats is officially documented, hence fixtures (Constitution III).
   `<bin> show <agent>:<id> --transcript`, read every page, state briefly
   what it understood, and continue. The receiving agent does the summarising.
 - **Load command details**:
-  - `<bin>` is the bare name `agent-relay` when that name on the PATH given to the agent is this
-    binary; otherwise the absolute path with forward slashes (`C:/…/agent-relay.exe` on
+  - `<bin>` is the bare name `sessiontower` when that name on the PATH given to the agent is this
+    binary; otherwise the absolute path with forward slashes (`C:/…/sessiontower.exe` on
     Windows), double-quoted when it contains a space, with a note that PowerShell needs `&`
     before a quoted path; a path with characters quotes cannot protect is refused. Which
     shell's PATH is checked, the exact characters and the exit code: CLI contract.
@@ -321,7 +321,7 @@ formats is officially documented, hence fixtures (Constitution III).
 
 ## R8. Terminal integration surface
 
-- **Decision**: Ship `agent-relay integrate <target>` that prints a snippet, plus docs. Targets:
+- **Decision**: Ship `sessiontower integrate <target>` that prints a snippet, plus docs. Targets:
   WezTerm (`SpawnCommandInNewTab` from a key binding), tmux (`display-popup -E`, 3.2+), Zellij
   (`zellij run --floating`), kitty (`launch --type=tab`), Windows Terminal (`wt -w 0 nt`),
   shell widgets (zsh `bindkey` widget, bash `bind -x`, fish `bind`, PowerShell
@@ -337,14 +337,14 @@ formats is officially documented, hence fixtures (Constitution III).
 
 - **Decision**: Optional. One `SKILL.md` (Agent Skills format) that calls the CLI's `--json`
   commands so an agent can find past sessions on request ("the Codex session about login").
-  Relay does not depend on it. `agent-relay skill install` copies it into each detected agent's
+  Relay does not depend on it. `sessiontower skill install` copies it into each detected agent's
   user skill folder (data-model `AgentSpec.skill_dir`): `<claude home>/skills/`,
   `<codex home>/skills/`, and for Antigravity `~/.gemini/config/skills/`, which is not under its
   home (confirmed on Windows and Linux in R5; macOS remains open) — each overridable by config
-  `agents.<id>.skills` — as `agent-relay/` with a marker file recording the hash of each
+  `agents.<id>.skills` — as `sessiontower/` with a marker file recording the hash of each
   file written. It writes only into an absent folder, or upgrades a folder whose marker
   matches and whose files are unchanged; anything else is left untouched and reported. MCP
-  server (`agent-relay mcp`, stdio) is a follow-up after v1 exposing the same commands.
+  server (`sessiontower mcp`, stdio) is a follow-up after v1 exposing the same commands.
 - **Rationale**: Constitution VI — agents and the TUI must see the same parser output. The
   owner's current setup keeps a separate Python parser for the skill; this design removes it.
   The marker rule lets upgrades work without ever overwriting a user's own or edited files
@@ -368,7 +368,7 @@ formats is officially documented, hence fixtures (Constitution III).
 
 - **Decision**: `dist` (axodotdev, formerly cargo-dist) in GitHub Actions to build all tier-1
   targets, publish GitHub Releases with checksums, a shell/PowerShell installer and a Homebrew
-  tap; Scoop bucket and winget manifest updated from the release; `cargo install agent-relay`.
+  tap; Scoop bucket and winget manifest updated from the release; `cargo install sessiontower`.
 - **Rationale**: Constitution "built by CI, never by hand"; one tool covers most channels.
 - **Alternatives considered**: hand-written release workflow per channel (more to maintain);
   npm or PyPI wrappers around the binary (fast-resume ships via uv/npm; useful later for reach,
@@ -407,13 +407,14 @@ formats is officially documented, hence fixtures (Constitution III).
   entries made by other code are made again. A release that changes only other modules, such
   as `launch.rs` or `relay.rs`, keeps the cache; `config.rs` is inside, through `state.rs`. A
   module used without its name, such as `use crate::text as t`, would escape the scan, so CI
-  builds relay-core with only each closure's modules (`RELAY_CORE_CLOSURE`), which fails
-  then. Files that need parsing are parsed on up to 8 threads, largest first. From an empty
-  cache, with the files in the OS cache, a full parse of the 7 GB store took 20.6–21.4 s on
-  one thread and 5.8–6.2 s after; without them it had taken up to 84 s. The first command
-  after an upgrade took 4.1 s, less than from empty because the copy comparisons (R5) are
-  kept. Two builds of different parsing code that share one cache, such as a release and a
-  development build, still parse every store again each time the other one ran.
+  builds sessiontower-core with only each closure's modules (`SESSIONTOWER_CORE_CLOSURE`),
+  which fails then. Files that need parsing are parsed on up to 8 threads, largest first. From
+  an empty cache, with the files in the OS cache, a full parse of the 7 GB store took
+  20.6–21.4 s on one thread and 5.8–6.2 s after; without them it had taken up to 84 s. The
+  first command after an upgrade took 4.1 s, less than from empty because the copy comparisons
+  (R5) are kept.
+  Two builds of different parsing code that share one cache, such as a release and a development
+  build, still parse every store again each time the other one ran.
 
 ## R13. Search over the user's own messages
 
@@ -473,7 +474,7 @@ formats is officially documented, hence fixtures (Constitution III).
 ## R16. Interface language and wide characters
 
 - **Decision** (spec Clarifications, Q7):
-  - Strings live in Fluent files (`crates/relay-core/locales/<lang>.ftl`, Project Fluent via
+  - Strings live in Fluent files (`crates/sessiontower-core/locales/<lang>.ftl`, Project Fluent via
     `fluent-bundle`). `build.rs` embeds every file in that folder, so a new language is one
     new `.ftl` file in a pull request; Fluent handles plurals and word order per language.
   - Language = `ui.language` from config if set, else the OS setting (`sys-locale`: `LANGUAGE` /

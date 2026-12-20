@@ -11,7 +11,7 @@ publish = false
 dist = false
 
 [dependencies]
-relay-core.workspace = true
+sessiontower-core.workspace = true
 serde_json.workspace = true
 regex.workspace = true
 rusqlite.workspace = true

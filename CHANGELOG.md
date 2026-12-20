@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to agent-relay. The format follows
+Notable changes to sessiontower. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/). The release workflow copies the section named after
 the tagged version into the GitHub release, so each section is written in the shape of
@@ -19,18 +19,18 @@ can be resumed in its own agent or handed to another agent.
 - Enter resumes a session in its own agent and folder. A session whose copies have diverged is
   marked in the list and is not resumed.
 - A preview pane with the session's title, time span, turn count, folder and last few
-  exchanges, also printed by `agent-relay show <ref> --brief`.
+  exchanges, also printed by `sessiontower show <ref> --brief`.
 - Relaying: Tab opens an agent picker, and the chosen agent starts with a short opening message
-  that tells it to read the conversation with `agent-relay show <ref> --transcript`. The
+  that tells it to read the conversation with `sessiontower show <ref> --transcript`. The
   transcript is cleaned, paged and has common secret formats masked.
-- Ctrl+O and `agent-relay new <agent>` start a new session in the current folder.
+- Ctrl+O and `sessiontower new <agent>` start a new session in the current folder.
 - Commands for scripts and other agents: `list`, `search`, `show`, `resume`, `relay` and `new`,
   with `--json` where the output is data.
-- `agent-relay doctor` shows which agents were found, where their sessions are, how many could
+- `sessiontower doctor` shows which agents were found, where their sessions are, how many could
   be read and how long the last launch took.
-- `agent-relay integrate <target>` prints a key-binding snippet for WezTerm, tmux, Zellij,
+- `sessiontower integrate <target>` prints a key-binding snippet for WezTerm, tmux, Zellij,
   kitty, Windows Terminal, zsh, bash, fish and PowerShell.
-- `agent-relay skill install` adds an optional `agent-relay` skill to each agent in use. It
+- `sessiontower skill install` adds an optional `sessiontower` skill to each agent in use. It
   writes only into a folder that does not exist yet, or one it wrote itself that has not been
   changed.
 - English and Korean interface, chosen from the OS language, `--lang` or `ui.language`.

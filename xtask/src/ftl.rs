@@ -1,8 +1,8 @@
 //! `cargo xtask ftl-check` (SC-008, research R16). The binary embeds every
-//! `crates/relay-core/locales/<lang>.ftl`. Each must use only the variables English provides,
-//! define no message English lacks and keep `relay-opening` short. English and Korean, which v1
-//! promises (FR-019), must also have every message; other languages show a missing message in
-//! English, and those messages are listed for the release notes.
+//! `crates/sessiontower-core/locales/<lang>.ftl`. Each must use only the variables English
+//! provides, define no message English lacks and keep `relay-opening` short. English and Korean,
+//! which v1 promises (FR-019), must also have every message; other languages show a missing message
+//! in English, and those messages are listed for the release notes.
 
 use fluent_syntax::ast::{Entry, Expression, InlineExpression, Pattern, PatternElement};
 use fluent_syntax::parser;
@@ -37,7 +37,7 @@ impl File {
 /// `notes`: print the result as the Translations section of the release notes
 /// (.github/release-notes-template.md) instead of the plain report.
 pub fn run(root: &Path, notes: bool) -> Result<(), String> {
-    let files = check(&root.join("crates/relay-core/locales"))?;
+    let files = check(&root.join("crates/sessiontower-core/locales"))?;
     print!(
         "{}",
         if notes {
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn repository_locales_pass() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let files = check(&root.join("crates/relay-core/locales")).unwrap();
+        let files = check(&root.join("crates/sessiontower-core/locales")).unwrap();
         for lang in COMPLETE {
             assert!(
                 files.iter().any(|f| f.lang == lang),

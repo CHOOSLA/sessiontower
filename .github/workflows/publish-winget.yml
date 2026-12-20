@@ -23,7 +23,7 @@ jobs:
         run: echo "tag=$(jq -r '.announcement_tag' <<<"$PLAN")" >> "$GITHUB_OUTPUT"
       - uses: vedantmgoyal9/winget-releaser@v2
         with:
-          identifier: CHOOSLA.agent-relay
+          identifier: CHOOSLA.sessiontower
           release-tag: ${{ steps.release.outputs.tag }}
           installers-regex: '-x86_64-pc-windows-msvc\.zip$'
           token: ${{ secrets.WINGET_TOKEN }}

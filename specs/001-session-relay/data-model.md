@@ -1,6 +1,6 @@
 # Data Model: Session Relay
 
-All entities are in-memory structures in `relay-core`. Persisted files, and nothing else:
+All entities are in-memory structures in `sessiontower-core`. Persisted files, and nothing else:
 
 | Where | What | Constitution |
 |-------|------|--------------|
@@ -9,10 +9,10 @@ All entities are in-memory structures in `relay-core`. Persisted files, and noth
 | config dir | `config.toml`, written only by the user | — |
 | agent stores | Claude relocation copy when a session's recorded folder is gone (R5); optional skill folder on `skill install` (R9) | II (the copy is its MAY clause; the skill folder is not an agent file) |
 
-Cache dir = `$XDG_CACHE_HOME/agent-relay` (macOS `~/Library/Caches/agent-relay`, Windows
-`%LOCALAPPDATA%\agent-relay\cache`). State dir = `$XDG_STATE_HOME/agent-relay` (default
-`~/.local/state/agent-relay`; macOS `~/Library/Application Support/agent-relay/state`,
-Windows `%LOCALAPPDATA%\agent-relay\state`).
+Cache dir = `$XDG_CACHE_HOME/sessiontower` (macOS `~/Library/Caches/sessiontower`, Windows
+`%LOCALAPPDATA%\sessiontower\cache`). State dir = `$XDG_STATE_HOME/sessiontower` (default
+`~/.local/state/sessiontower`; macOS `~/Library/Application Support/sessiontower/state`,
+Windows `%LOCALAPPDATA%\sessiontower\state`).
 
 ## AgentId
 
@@ -178,8 +178,8 @@ CI budget check (Constitution IV, SC-002, SC-005).
 
 ## SkillMarker (in the skill folder)
 
-`<agent skill dir>/agent-relay/.agent-relay-skill` — { schema_version, version, files: [{path,
-sha256}] } written by `skill install`; `version` is the agent-relay version that wrote it. An
+`<agent skill dir>/sessiontower/.sessiontower-skill` — { schema_version, version, files: [{path,
+sha256}] } written by `skill install`; `version` is the sessiontower version that wrote it. An
 upgrade proceeds only if every listed file still has its recorded hash (or this binary's
 content, left by an upgrade interrupted before the marker), no file this version adds is
 already there, and nothing in the folder is a link (research R9). A marker newer than the binary,

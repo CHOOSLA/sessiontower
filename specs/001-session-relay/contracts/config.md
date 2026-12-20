@@ -1,7 +1,7 @@
 # Config Contract (optional `config.toml`)
 
-Location: `$XDG_CONFIG_HOME/agent-relay/config.toml`, macOS `~/Library/Application Support/agent-relay/`
-also accepted, Windows `%APPDATA%\agent-relay\config.toml`. `AGENT_RELAY_CONFIG` overrides.
+Location: `$XDG_CONFIG_HOME/sessiontower/config.toml`, macOS `~/Library/Application Support/sessiontower/`
+also accepted, Windows `%APPDATA%\sessiontower\config.toml`. `SESSIONTOWER_CONFIG` overrides.
 Every key is optional; absent file = defaults.
 
 ```toml

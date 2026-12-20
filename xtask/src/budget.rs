@@ -1,5 +1,5 @@
-use relay_core::{config, model::AgentId, state::LaunchStats};
 use serde_json::Value;
+use sessiontower_core::{config, model::AgentId, state::LaunchStats};
 use std::{
     error::Error,
     fs,
@@ -99,7 +99,7 @@ fn build_release(target: Option<&str>) -> Result<PathBuf, Box<dyn Error>> {
         "--release",
         "--locked",
         "-p",
-        "agent-relay",
+        "sessiontower",
         "--message-format=json",
     ]);
     if let Some(target) = target {
@@ -113,18 +113,18 @@ fn build_release(target: Option<&str>) -> Result<PathBuf, Box<dyn Error>> {
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .find_map(|event| {
-            (event["reason"] == "compiler-artifact" && event["target"]["name"] == "agent-relay")
+            (event["reason"] == "compiler-artifact" && event["target"]["name"] == "sessiontower")
                 .then(|| event["executable"].as_str().map(PathBuf::from))
                 .flatten()
         })
-        .ok_or_else(|| "Cargo did not report the agent-relay executable".into())
+        .ok_or_else(|| "Cargo did not report the sessiontower executable".into())
 }
 
 fn command(binary: &Path, scratch: &Path, config: &Path) -> Command {
     let mut command = Command::new(binary);
     command
         .current_dir(scratch)
-        .env("AGENT_RELAY_CONFIG", config)
+        .env("SESSIONTOWER_CONFIG", config)
         .env("XDG_CACHE_HOME", scratch.join("cache"))
         .env("XDG_STATE_HOME", scratch.join("state"))
         .env("LOCALAPPDATA", scratch.join("local"));

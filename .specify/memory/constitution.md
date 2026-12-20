@@ -1,15 +1,16 @@
 <!--
 Sync Impact Report
-- Version change: (template) → 1.0.0
-- Principles defined: I. One Binary, Any Terminal; II. Agent Data Is Read-Only;
-  III. Adapters Are Isolated and Fixture-Tested; IV. Instant by Budget; V. Local Only;
-  VI. One Core, Many Front-Ends; VII. No Borrowed Brands
-- Added sections: Platform & Distribution Constraints, Development Workflow & Quality Gates
+- Version change: 1.0.0 → 1.0.1 (PATCH: wording)
+- Modified principles: none; only the title changes, from the working name agent-relay to
+  sessiontower
+- Added sections: none
 - Removed sections: none
-- Deferred: TODO(PROJECT_NAME): "agent-relay" is a working name; rename before first public release.
+- Templates requiring updates: none
+- Follow-up TODOs: none. TODO(PROJECT_NAME) is resolved: an npm package already installs an
+  `agent-relay` command, and the crates.io names were taken.
 -->
 
-# agent-relay Constitution
+# sessiontower Constitution
 
 ## Core Principles
 
@@ -113,4 +114,4 @@ Amendments are made by pull request that updates this file, bumps the version by
 rules (MAJOR: principle removed or redefined; MINOR: principle or section added; PATCH:
 wording), and updates dependent templates if affected.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-09 | **Last Amended**: 2026-12-09
+**Version**: 1.0.1 | **Ratified**: 2026-12-09 | **Last Amended**: 2026-12-21

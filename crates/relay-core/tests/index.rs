@@ -1,6 +1,6 @@
 use relay_core::{
     config::{Config, Env, Os},
-    index::{INDEX_FILE, Index},
+    index::{INDEX_FILE, Index, Warm},
     model::AgentId,
 };
 use std::{fs, io::Write, path::Path};
@@ -123,6 +123,60 @@ fn copies_are_compared_again_only_when_one_changes() {
     assert!(!diverged(&mut index));
     set_time(before + std::time::Duration::from_secs(1));
     assert!(diverged(&mut index));
+}
+
+/// The first frame decodes only the rows stored ahead of the index; they are the index's rows
+/// without the message texts, which come with the index.
+#[test]
+fn warm_rows_are_the_index_rows_without_message_texts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = claude(tmp.path());
+    let cache = tmp.path().join("cache");
+    // Two copies that diverged, and a session with a broken line.
+    project(&agent.home, "a", &row("first", 1));
+    project(&agent.home, "b", &(row("second", 1) + &row("more", 2)));
+    let other = agent
+        .home
+        .join("projects/p/00000000-0000-4000-8000-000000000002.jsonl");
+    fs::create_dir_all(other.parent().unwrap()).unwrap();
+    fs::write(&other, row("other", 3) + "{broken\n").unwrap();
+    let mut index = Index::load(&cache);
+    let full = index.refresh(std::slice::from_ref(&agent), &cache).sessions;
+    index.save(&cache).unwrap();
+    assert!(full.iter().any(|session| session.diverged));
+    assert!(full.iter().any(|session| session.warnings > 0));
+
+    let warm = Warm::load(&cache);
+    let rows = warm.sessions_for(std::slice::from_ref(&agent));
+    assert_eq!(rows.len(), 2);
+    for (row, session) in rows.iter().zip(&full) {
+        assert!(row.user_texts.is_empty());
+        let mut session = session.clone();
+        session.user_texts.clear();
+        assert_eq!(format!("{row:?}"), format!("{session:?}"));
+    }
+    assert!(warm.sessions_for(&[]).is_empty());
+    let mut elsewhere = agent.clone();
+    elsewhere.home = tmp.path().join("elsewhere");
+    assert!(warm.sessions_for(&[elsewhere]).is_empty());
+    let decoded = warm.into_index().sessions();
+    assert_eq!(format!("{decoded:?}"), format!("{full:?}"));
+
+    // Cut after the rows: they still show, and the index is parsed again.
+    let file = cache.join(INDEX_FILE);
+    let bytes = fs::read(&file).unwrap();
+    let rows_end = 8 + usize::try_from(u64::from_le_bytes(bytes[..8].try_into().unwrap())).unwrap();
+    fs::write(&file, &bytes[..rows_end]).unwrap();
+    let warm = Warm::load(&cache);
+    assert_eq!(warm.sessions_for(std::slice::from_ref(&agent)).len(), 2);
+    assert!(warm.into_index().sessions().is_empty());
+    // Cut inside the rows, or a length past the end: nothing.
+    for cut in [&bytes[..4], &bytes[..rows_end - 1]] {
+        fs::write(&file, cut).unwrap();
+        let warm = Warm::load(&cache);
+        assert!(warm.sessions_for(std::slice::from_ref(&agent)).is_empty());
+        assert!(warm.into_index().sessions().is_empty());
+    }
 }
 
 #[test]

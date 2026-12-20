@@ -9,7 +9,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifier
 use ratatui::{Terminal, backend::Backend};
 use relay_core::{
     config::{Action, KeySpec, agent_installed},
-    index::{Index, Refresh},
+    index::{Refresh, Warm},
     launch::{program_available, program_of},
     model::{AgentId, AgentSpec, ListScope, Session},
     search::{Query, search},
@@ -59,6 +59,14 @@ pub(super) struct Row {
     pub via_message: Option<String>,
 }
 
+/// What the background refresh sends.
+enum Update {
+    /// The cached rows again, now with the user's message texts, decoded before the rescan:
+    /// a rescan of every store, after an upgrade, can take a minute (research R3).
+    Texts(Vec<Session>),
+    Done(Refresh, f64, bool),
+}
+
 pub(super) struct App<'a> {
     pub ctx: &'a Context,
     pub scope: ListScope,
@@ -73,8 +81,9 @@ pub(super) struct App<'a> {
     preview: Preview,
     current_dir: PathBuf,
     anchor: Option<(AgentId, String)>,
-    pending: Option<Receiver<(Refresh, f64, bool)>>,
-    index: Option<Index>,
+    pending: Option<Receiver<Update>>,
+    /// The cache read for the first frame; the refresh decodes its index off the UI thread.
+    warm: Option<Warm>,
     started: Instant,
     last_input: Instant,
     sampled_idle: bool,
@@ -92,8 +101,8 @@ pub(super) struct App<'a> {
 
 impl<'a> App<'a> {
     pub fn new(ctx: &'a Context, started: Instant) -> Self {
-        let index = Index::load(&ctx.paths.cache);
-        let sessions = index.sessions_for(&ctx.agents);
+        let warm = Warm::load(&ctx.paths.cache);
+        let sessions = warm.sessions_for(&ctx.agents);
         let current_dir = std::env::current_dir().unwrap_or_else(|_| ctx.env.home.clone());
         let mut app = Self {
             ctx,
@@ -110,7 +119,7 @@ impl<'a> App<'a> {
             current_dir,
             anchor: None,
             pending: None,
-            index: Some(index),
+            warm: Some(warm),
             started,
             last_input: Instant::now(),
             sampled_idle: false,
@@ -132,7 +141,7 @@ impl<'a> App<'a> {
         self.draw(terminal)?;
         self.stats.first_frame_ms = Some(ms(self.started.elapsed()));
         self.last_input = Instant::now();
-        let Some(mut index) = self.index.take() else {
+        let Some(warm) = self.warm.take() else {
             return Ok(());
         };
         let (tx, rx) = mpsc::channel();
@@ -141,11 +150,17 @@ impl<'a> App<'a> {
         let cache = self.ctx.paths.cache.clone();
         std::thread::spawn(move || {
             let started = Instant::now();
+            let mut index = warm.into_index();
+            let cached = index.sessions_for(&agents);
+            // An index that did not decode has no rows to replace the shown ones with.
+            if !cached.is_empty() {
+                let _ = tx.send(Update::Texts(cached));
+            }
             let refresh = refresh_index(&mut index, &agents, &cache);
             drop(index);
             let has_agents = !refresh.sessions.is_empty()
                 || agents.iter().any(|agent| agent_installed(agent, &env));
-            let _ = tx.send((refresh, ms(started.elapsed()), has_agents));
+            let _ = tx.send(Update::Done(refresh, ms(started.elapsed()), has_agents));
         });
         self.pending = Some(rx);
         let (tx, rx) = mpsc::channel();
@@ -297,9 +312,15 @@ impl<'a> App<'a> {
     }
 
     pub fn tick<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> io::Result<Option<Outcome>> {
-        if let Some(rx) = &self.pending {
+        while let Some(rx) = &self.pending {
             match rx.try_recv() {
-                Ok((refresh, refresh_ms, has_agents)) => {
+                Ok(Update::Texts(sessions)) => {
+                    self.capture_selection();
+                    self.sessions = sessions;
+                    self.filter_rows();
+                    self.draw(terminal)?;
+                }
+                Ok(Update::Done(refresh, refresh_ms, has_agents)) => {
                     if !has_agents {
                         return Ok(Some(Outcome::NoAgents));
                     }
@@ -316,7 +337,7 @@ impl<'a> App<'a> {
                     self.pending = None;
                     return Err(io::Error::other(self.ctx.lang.t("tui-refresh-failed")));
                 }
-                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Empty) => break,
             }
         }
         if !self.sampled_idle
@@ -704,6 +725,46 @@ mod tests {
         let before = app.selection().unwrap().id.clone();
         app.key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE), start);
         assert_eq!(app.selection().unwrap().id, before);
+    }
+
+    /// The first rows have no message texts; the cached ones arrive before the rescan ends,
+    /// which after an upgrade parses every store again.
+    #[test]
+    fn message_matches_appear_before_the_rescan_ends() {
+        use ratatui::backend::TestBackend;
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::new(dir.path(), Os::current());
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config: Config::default(),
+            agents: Vec::new(),
+            lang: I18n::new("en"),
+        };
+        let start = Instant::now();
+        let mut app = App::new(&ctx, start);
+        let mut row = Session::new(AgentId::Claude, "row", "row.jsonl").unwrap();
+        row.title = "misc chores".into();
+        let mut other = Session::new(AgentId::Codex, "other", "other.jsonl").unwrap();
+        other.title = "login redirect".into();
+        app.sessions = vec![row.clone(), other.clone()];
+        app.filter_rows();
+        for c in "page".chars() {
+            app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE), start);
+        }
+        assert!(app.rows.is_empty());
+
+        let (tx, rx) = mpsc::channel();
+        app.pending = Some(rx);
+        row.user_texts = vec!["the login page again".into()];
+        tx.send(Update::Texts(vec![row, other])).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        assert!(app.tick(&mut terminal).unwrap().is_none());
+        assert_eq!(app.rows.len(), 1);
+        assert_eq!(app.selection().unwrap().id, "row");
+        assert!(app.refreshing());
+        drop(tx);
+        assert!(app.tick(&mut terminal).is_err());
     }
 
     #[test]

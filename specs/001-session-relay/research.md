@@ -44,6 +44,17 @@ survey of comparable open-source projects (see end).
   Parse only files whose (size, mtime) changed, and for append-only JSONL parse only the new tail.
 - **Search text in the index**: each entry also stores the session's user messages (see R13),
   extracted during the same parse, so filtering never opens transcripts.
+- **First frame from the rows alone**: the index file starts with the length of the list
+  rows, then the rows as the last refresh left them, then the index. The first frame reads and
+  decodes only the rows. The background thread then decodes the index and sends the same rows
+  with the message texts before it rescans, since a rescan of every store after an upgrade can
+  take a minute; the list filters them again as they arrive, so a message match appears then.
+  On a real store of 1,126 sessions (7.7 MB index) decoding the whole file took about 55 ms and
+  the first frame 61–70 ms; with the rows alone it is 12–14 ms. For the first tens of
+  milliseconds the filter matches titles, folders and agent names but not messages. Keeping
+  the rows in the same file means one atomic write keeps rows and index from the same refresh,
+  and the index is read through the handle that read the rows, so a save in between does not
+  mix two files.
 - **Alternatives considered**: full-text search index (tantivy, as fast-resume does) — deferred
   to a follow-up feature; filesystem watchers — unnecessary for a launcher that lives seconds.
 

@@ -10,12 +10,13 @@ use std::path::{Path, PathBuf};
 
 /// The index file; the version in the name changes whenever the stored layout or the meaning of
 /// a field (such as the fingerprint) changes, so an old file is never misread.
-pub const INDEX_FILE: &str = "index-v5.bin";
+pub const INDEX_FILE: &str = "index-v6.bin";
 const OLD_INDEX_FILES: &[&str] = &[
     "index-v1.bin",
     "index-v2.bin",
     "index-v3.bin",
     "index-v4.bin",
+    "index-v5.bin",
 ];
 type EntryKey = (AgentId, PathBuf);
 type Stamp = (u64, i128);
@@ -54,6 +55,97 @@ pub struct Index {
     prefixes: BTreeMap<(EntryKey, EntryKey), PrefixCheck>,
 }
 
+/// A list row as the last refresh left it. The file stores these ahead of the index, so the
+/// list's first frame decodes them alone; the user's message texts come with the index.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedRow {
+    agent: AgentId,
+    transcript: PathBuf,
+    id: String,
+    title: String,
+    cwd: Option<PathBuf>,
+    is_subagent: bool,
+    first_at: Option<i64>,
+    last_at: Option<i64>,
+    user_turns: u32,
+    warnings: u32,
+    diverged: bool,
+}
+
+impl CachedRow {
+    /// Rows of the configured agents, including home overrides.
+    fn listed(&self, agents: &[AgentSpec]) -> bool {
+        agents
+            .iter()
+            .any(|spec| spec.id == self.agent && self.transcript.starts_with(&spec.home))
+    }
+
+    fn into_session(self) -> Option<Session> {
+        let mut session = Session::new(self.agent, self.id, self.transcript).ok()?;
+        session.title = self.title;
+        session.cwd = self.cwd;
+        session.is_subagent = self.is_subagent;
+        session.first_at = self.first_at;
+        session.last_at = self.last_at;
+        session.user_turns = self.user_turns;
+        session.warnings = self.warnings;
+        session.diverged = self.diverged;
+        Some(session)
+    }
+}
+
+/// The index file read for the list: its rows at once, the rest when the refresh needs it.
+/// Reading and decoding a whole index of real stores took longer than the first frame may
+/// (research R3). The file is `[rows length: u64 LE][rows][index]`, all postcard.
+#[derive(Debug, Default)]
+pub struct Warm {
+    rows: Vec<CachedRow>,
+    /// Open at the index, so the index comes from the same file as the rows even if a save
+    /// replaces it meanwhile.
+    rest: Option<File>,
+}
+
+impl Warm {
+    /// A missing, incompatible or corrupt cache has no rows and an empty index.
+    pub fn load(cache: &Path) -> Self {
+        Self::read(&cache.join(INDEX_FILE)).unwrap_or_default()
+    }
+
+    fn read(path: &Path) -> Option<Self> {
+        let mut file = File::open(path).ok()?;
+        let total = file.metadata().ok()?.len();
+        let mut len = [0; 8];
+        file.read_exact(&mut len).ok()?;
+        let len = u64::from_le_bytes(len);
+        if len > total.saturating_sub(8) {
+            return None;
+        }
+        let mut rows = vec![0; usize::try_from(len).ok()?];
+        file.read_exact(&mut rows).ok()?;
+        Some(Self {
+            rows: postcard::from_bytes(&rows).ok()?,
+            rest: Some(file),
+        })
+    }
+
+    /// Rows of the configured agents, including home overrides, without message texts.
+    pub fn sessions_for(&self, agents: &[AgentSpec]) -> Vec<Session> {
+        self.rows
+            .iter()
+            .filter(|row| row.listed(agents))
+            .filter_map(|row| row.clone().into_session())
+            .collect()
+    }
+
+    pub fn into_index(self) -> Index {
+        let mut bytes = Vec::new();
+        self.rest
+            .and_then(|mut file| file.read_to_end(&mut bytes).ok())
+            .and_then(|_| postcard::from_bytes(&bytes).ok())
+            .unwrap_or_default()
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Refresh {
     pub sessions: Vec<Session>,
@@ -65,14 +157,17 @@ pub struct Refresh {
 impl Index {
     /// A missing, incompatible or corrupt cache is an empty index.
     pub fn load(cache: &Path) -> Self {
-        fs::read(cache.join(INDEX_FILE))
-            .ok()
-            .and_then(|bytes| postcard::from_bytes(&bytes).ok())
-            .unwrap_or_default()
+        Warm::load(cache).into_index()
     }
 
     pub fn save(&self, cache: &Path) -> io::Result<()> {
-        let bytes = postcard::to_allocvec(self).map_err(io::Error::other)?;
+        let rows: Vec<CachedRow> = self.rows().map(|(row, _)| row).collect();
+        let rows = postcard::to_allocvec(&rows).map_err(io::Error::other)?;
+        let index = postcard::to_allocvec(self).map_err(io::Error::other)?;
+        let mut bytes = Vec::with_capacity(8 + rows.len() + index.len());
+        bytes.extend_from_slice(&(rows.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&rows);
+        bytes.extend_from_slice(&index);
         crate::state::write_atomic(&cache.join(INDEX_FILE), &bytes)?;
         for old in OLD_INDEX_FILES {
             let _ = fs::remove_file(cache.join(old));
@@ -87,29 +182,38 @@ impl Index {
 
     /// Warm-cache rows for the current configuration, including home overrides.
     pub fn sessions_for(&self, agents: &[AgentSpec]) -> Vec<Session> {
-        self.read_selected(|(id, path)| {
-            agents
-                .iter()
-                .any(|spec| spec.id == *id && path.starts_with(&spec.home))
+        self.read_selected(|row| row.listed(agents))
+    }
+
+    /// The selected sessions with their message texts. Sub-agent transcripts are never
+    /// selected (`select_sessions`); rows keep the mark anyway, so a row never differs from
+    /// the session it stands for.
+    fn rows(&self) -> impl Iterator<Item = (CachedRow, &[String])> {
+        self.selected.iter().filter_map(|(key, diverged)| {
+            let entry = self.entries.get(key)?;
+            let row = CachedRow {
+                agent: key.0,
+                transcript: key.1.clone(),
+                id: entry.id.clone(),
+                title: entry.title.clone(),
+                cwd: entry.cwd.clone(),
+                is_subagent: entry.is_subagent,
+                first_at: entry.state.first_at,
+                last_at: entry.state.last_at,
+                user_turns: entry.state.user_turns,
+                warnings: entry.state.warnings,
+                diverged: *diverged,
+            };
+            Some((row, entry.state.user_texts.as_slice()))
         })
     }
 
-    fn read_selected(&self, include: impl Fn(&EntryKey) -> bool) -> Vec<Session> {
-        self.selected
-            .iter()
-            .filter(|(key, _)| include(key))
-            .filter_map(|(key, diverged)| {
-                let entry = self.entries.get(key)?;
-                let mut session = Session::new(key.0, entry.id.clone(), key.1.clone()).ok()?;
-                session.title = entry.title.clone();
-                session.cwd = entry.cwd.clone();
-                session.is_subagent = entry.is_subagent;
-                session.first_at = entry.state.first_at;
-                session.last_at = entry.state.last_at;
-                session.user_turns = entry.state.user_turns;
-                session.user_texts.clone_from(&entry.state.user_texts);
-                session.warnings = entry.state.warnings;
-                session.diverged = *diverged;
+    fn read_selected(&self, include: impl Fn(&CachedRow) -> bool) -> Vec<Session> {
+        self.rows()
+            .filter(|(row, _)| include(row))
+            .filter_map(|(row, texts)| {
+                let mut session = row.into_session()?;
+                session.user_texts = texts.to_vec();
                 Some(session)
             })
             .collect()

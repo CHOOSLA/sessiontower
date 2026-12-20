@@ -13,8 +13,16 @@ fn main() {
     fingerprints();
 }
 
+/// Read when the script runs: `env!` would keep the folder it was compiled in, and cargo reuses
+/// the compiled script after the checkout is moved.
+fn crate_dir() -> PathBuf {
+    PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"))
+}
+
 fn locales() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
+    let dir = crate_dir().join("locales");
+    // Absolute, like the paths `locales.rs` includes: after a move the old path is gone, so the
+    // script runs again and writes the new ones.
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut langs: Vec<(String, String)> = fs::read_dir(&dir)
         .expect("locales/ is part of the crate")
@@ -64,7 +72,7 @@ const CLOSURES: [(&str, &[&str]); 2] = [("parser", &["adapters", "index"]), ("br
 /// build (lib.rs), so `cargo check` fails if closure code reaches them in a way `mentions` does
 /// not see, such as `use crate::text as t` or a method defined in another module. CI checks both.
 fn fingerprints() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = crate_dir().join("src");
     println!("cargo:rerun-if-changed={}", src.display());
     println!("cargo:rerun-if-env-changed=SESSIONTOWER_CORE_CLOSURE");
     let modules = modules(&src);

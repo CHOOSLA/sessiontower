@@ -51,13 +51,25 @@ fn session(title: &str, cwd: Option<&str>) -> Session {
     s
 }
 
+/// `<dir>/<folder>/sessiontower[.exe]`, from the folder's long path: on Windows runners TEMP is
+/// an 8.3 short name such as `RUNNER~1`, and a `~` makes the path quoted.
 fn exe_in(dir: &Path, folder: &str) -> PathBuf {
+    let long = std::fs::canonicalize(dir).unwrap();
+    let long = long
+        .to_str()
+        .and_then(|text| {
+            text.strip_prefix(r"\\?\UNC\")
+                .map(|share| format!(r"\\{share}"))
+                .or_else(|| text.strip_prefix(r"\\?\").map(str::to_string))
+        })
+        .map(PathBuf::from)
+        .unwrap_or(long);
     let name = if cfg!(windows) {
         "sessiontower.exe"
     } else {
         "sessiontower"
     };
-    dir.join(folder).join(name)
+    long.join(folder).join(name)
 }
 
 #[test]
@@ -196,6 +208,15 @@ fn bin_is_bare_when_the_name_resolves_to_this_binary_else_an_absolute_path() {
         assert!(msg.contains(&format!("{} show claude:", spaced.text)));
         assert!(msg.lines().last().unwrap().contains('&'), "{msg}");
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn verbatim_prefixes_are_dropped_and_a_share_keeps_its_slashes() {
+    let share = Bin::path(Path::new(r"\\?\UNC\srv\share\bin\sessiontower.exe")).unwrap();
+    assert_eq!(share.text, "//srv/share/bin/sessiontower.exe");
+    let drive = Bin::path(Path::new(r"\\?\C:\apps\sessiontower.exe")).unwrap();
+    assert_eq!(drive.text, "C:/apps/sessiontower.exe");
 }
 
 #[test]

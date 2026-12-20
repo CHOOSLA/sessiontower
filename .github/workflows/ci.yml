@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.89
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
 
   test:
     # Every tier-1 target of the constitution (plan.md Target Platform).
@@ -79,6 +79,6 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y musl-tools
           echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
-      - run: cargo test --workspace --target ${{ matrix.target }}
+      - run: cargo test --workspace --target ${{ matrix.target }} --no-fail-fast
       - run: cargo xtask ftl-check
       - run: cargo xtask budget --target ${{ matrix.target }}

@@ -70,7 +70,10 @@ impl Bin {
         } else {
             raw.into_owned()
         };
-        if let Some(rest) = text.strip_prefix("//?/") {
+        // Verbatim prefixes from canonicalized paths: a network share keeps its two slashes.
+        if let Some(rest) = text.strip_prefix("//?/UNC/") {
+            text = format!("//{rest}");
+        } else if let Some(rest) = text.strip_prefix("//?/") {
             text = rest.to_string();
         }
         if text.contains(UNSAFE_PATH_CHARS) || (!cfg!(windows) && text.contains('\\')) {

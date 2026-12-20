@@ -42,11 +42,36 @@ fn code(text: &str) -> Vec<&str> {
         .collect()
 }
 
+/// `name` looked up on PATH first. Without an explicit PATH, Windows looks in System32 before
+/// PATH and finds the WSL `bash` ahead of Git's.
+fn on_path(name: &str) -> Command {
+    let mut command = Command::new(name);
+    command.env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    command
+}
+
+/// Whether `shell -c` works here. A WSL `bash` with no Linux distribution installed fails every
+/// command.
+fn shell_runs(shell: &str) -> bool {
+    use std::process::Stdio;
+    let runs = on_path(shell)
+        .args(["-c", "exit 0"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !runs {
+        eprintln!("{shell} cannot run here; its syntax check is skipped");
+    }
+    runs
+}
+
 /// Runs `tool args…` with the text on stdin if the tool is installed; `None` when it is not.
 fn lint(tool: &str, args: &[&str], text: &str) -> Option<std::process::Output> {
     use std::io::Write;
     use std::process::Stdio;
-    let mut child = Command::new(tool)
+    let mut child = on_path(tool)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -147,7 +172,10 @@ fn check(home: &TestHome, program: &Path) {
                     ],
                     "{text}"
                 );
-                if let Some(out) = lint(target, &["-n"], &text) {
+                let out = shell_runs(target)
+                    .then(|| lint(target, &["-n"], &text))
+                    .flatten();
+                if let Some(out) = out {
                     assert!(
                         out.status.success(),
                         "{target}: {}",

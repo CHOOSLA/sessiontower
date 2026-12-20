@@ -70,6 +70,26 @@ fn brief_json_and_human_output_mask_complete_values() {
     assert!(!human.contains("ghp_"));
     assert!(!human.contains("two secret words"));
     assert!(human.contains("[secret masked]"));
+    // People read local times; JSON above keeps UTC (research R16).
+    assert!(
+        human.contains("2026-12-08 01:02 → 2026-12-08 01:03"),
+        "{human}"
+    );
+    let seoul = home
+        .command()
+        .env("TZ", "KST-9")
+        .args(["show", "abc", "--brief"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let seoul = String::from_utf8(seoul).unwrap();
+    assert!(
+        seoul.contains("2026-12-08 10:02 → 2026-12-08 10:03"),
+        "{seoul}"
+    );
+    assert!(seoul.contains("User · 2026-12-08 10:02"), "{seoul}");
 
     home.command()
         .args(["show", "missing", "--brief", "--json"])

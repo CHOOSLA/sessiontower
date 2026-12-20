@@ -5,13 +5,11 @@
 //! English on its own.
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
+use std::{fmt, io};
 use unic_langid::LanguageIdentifier;
 
-/// Shipped languages, embedded at build time. English is the source and must come first.
-const SHIPPED: &[(&str, &str)] = &[
-    ("en", include_str!("../../../locales/en.ftl")),
-    ("ko", include_str!("../../../locales/ko.ftl")),
-];
+/// Every `locales/<lang>.ftl`, embedded by `build.rs`. English is the source and comes first.
+const SHIPPED: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/locales.rs"));
 
 pub struct I18n {
     lang: String,
@@ -127,7 +125,73 @@ impl I18n {
     pub fn t(&self, key: &str) -> String {
         self.t_args(key, &[])
     }
+
+    /// Whether English has `key`, so callers can try a specific key before a shared one.
+    pub fn has(&self, key: &str) -> bool {
+        self.english.has_message(key)
+    }
+
+    /// An error's text in this language: translated when relay-core raised it as a [`Text`],
+    /// else as the error says (operating-system messages come in the OS language).
+    pub fn error(&self, error: &io::Error) -> String {
+        match error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<Text>())
+        {
+            Some(text) => text.render(self),
+            None => error.to_string(),
+        }
+    }
 }
+
+/// A message key and its arguments: text that relay-core makes and a front-end shows in the
+/// user's language, such as config warnings and relay-core's own errors. `Display` gives the
+/// English text, for JSON data such as `doctor --json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Text {
+    pub key: &'static str,
+    pub args: Vec<(&'static str, String)>,
+}
+
+impl Text {
+    pub fn new(key: &'static str) -> Self {
+        Self {
+            key,
+            args: Vec::new(),
+        }
+    }
+
+    pub fn arg(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.args.push((name, value.into()));
+        self
+    }
+
+    pub fn render(&self, lang: &I18n) -> String {
+        let args: Vec<(&str, FluentValue<'_>)> = self
+            .args
+            .iter()
+            .map(|(name, value)| (*name, FluentValue::from(value.as_str())))
+            .collect();
+        lang.t_args(self.key, &args)
+    }
+
+    /// As an `io::Error`, so it travels through `io::Result` and is translated where shown.
+    pub fn io(self, kind: io::ErrorKind) -> io::Error {
+        io::Error::new(kind, self)
+    }
+}
+
+thread_local! {
+    static ENGLISH: I18n = I18n::new("en");
+}
+
+impl fmt::Display for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&ENGLISH.with(|english| self.render(english)))
+    }
+}
+
+impl std::error::Error for Text {}
 
 /// Every key defined in a Fluent source (for `ftl-check`).
 pub fn keys_of(source: &str) -> Vec<String> {

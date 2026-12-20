@@ -12,8 +12,8 @@ Before tagging vX.Y.Z:
    `## [Unreleased]` above it.
 2. Replace the section's `### Translations` with the output of
    `cargo xtask ftl-check --notes`. Every translation must cover all English strings, or its
-   missing ones must be listed there (spec SC-008). CI already fails on gaps in the languages
-   the binary ships, so only translations that are not in the binary yet can have gaps.
+   missing ones must be listed there (spec SC-008). CI fails when English or Korean misses a
+   message, so only other languages can have messages shown in English.
 3. Delete the headings below that stay empty, except Translations.
 4. Tag a commit on main whose CI run passed. The release workflow does not run the tests or
    ftl-check itself.

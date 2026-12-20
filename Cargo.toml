@@ -11,7 +11,7 @@ repository = "https://github.com/CHOOSLA/agent-relay"
 homepage = "https://github.com/CHOOSLA/agent-relay"
 
 [workspace.dependencies]
-relay-core = { path = "crates/relay-core" }
+relay-core = { path = "crates/relay-core", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 postcard = { version = "1", features = ["use-std"] }
@@ -25,7 +25,7 @@ unic-langid = "0.9"
 sys-locale = "0.3"
 unicode-width = "0.2"
 unicode-segmentation = "1"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "string"] }
 crossterm = "0.29"
 ratatui = "0.30"
 insta = { version = "1", features = ["yaml"] }

@@ -286,6 +286,10 @@ formats is officially documented, hence fixtures (Constitution III).
   `after_exit = "shell" | "close"` and `use_shell = true | false`.
 - **Rationale**: Prototype lessons — terminals spawn launchers with a minimal GUI PATH (macOS),
   and users wrap agents in shell functions; running through a login shell finds them.
+- **Agent home**: a launched agent is given `CLAUDE_CONFIG_DIR` or `CODEX_HOME` only when
+  `agents.<id>.root` set its home. A default or inherited home leaves the environment as it
+  was: Claude Code reads `.claude.json` from inside `CLAUDE_CONFIG_DIR` when that is set and
+  from beside `~/.claude` when it is not, so exporting the default changes its global config.
 - **Popups and shell widgets**: integrations that open a popup or floating pane (tmux,
   Zellij) or run from a shell key widget pass `--after-exit close`, so the popup closes, or
   the user returns to the same prompt, when the agent exits instead of landing in a nested
@@ -433,9 +437,9 @@ formats is officially documented, hence fixtures (Constitution III).
 ## R16. Interface language and wide characters
 
 - **Decision** (spec Clarifications, Q7):
-  - Strings live in Fluent files (`locales/<lang>.ftl`, Project Fluent via `fluent-bundle`),
-    embedded in the binary at build time. A new language is one new `.ftl` file in a pull
-    request; Fluent handles plurals and word order per language.
+  - Strings live in Fluent files (`crates/relay-core/locales/<lang>.ftl`, Project Fluent via
+    `fluent-bundle`). `build.rs` embeds every file in that folder, so a new language is one
+    new `.ftl` file in a pull request; Fluent handles plurals and word order per language.
   - Language = `ui.language` from config if set, else the OS setting (`sys-locale`: `LANG` /
     `LC_ALL` / `LC_MESSAGES` on Unix, the user UI language on Windows and macOS), else English.
     Matching is by primary tag (`ko-KR` → `ko`). Missing keys fall back to English one by one.
@@ -447,8 +451,10 @@ formats is officially documented, hence fixtures (Constitution III).
 - **Rationale**: the relay opening message decides the language the receiving agent answers
   in, so it must follow the user's language; Fluent is the Rust ecosystem's maintained
   localisation system and keeps translations to one file per language.
-- **CI check**: every `.ftl` file is compared with `en.ftl`; missing keys fail the build for
-  shipped languages (SC-008) and are listed for community ones.
+- **CI check**: every `.ftl` file is compared with `en.ftl`. A variable English does not
+  provide, a message English lacks or a too-long `relay-opening` fails the build for any
+  language. Missing messages fail it for English and Korean, which v1 promises; in other
+  languages they are shown in English and listed in the release notes (SC-008).
 - **Alternatives considered**: gettext `.po` (needs tooling, weaker on plurals for some
   languages); plain TOML key/value (no plural or gender rules); English only (Q7 rejected).
 

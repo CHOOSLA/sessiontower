@@ -26,6 +26,7 @@ new variants with an adapter.
 | id | AgentId | |
 | display_name | string | "Claude Code", "Codex", "Antigravity" |
 | home | path | the agent's home: config `agents.<id>.root`, else its environment variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`; Antigravity has none), else the default (`~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`). Session stores are found relative to it (research R5) |
+| home_from_config | bool | `home` came from `agents.<id>.root`. Only then is a launched agent given `CLAUDE_CONFIG_DIR` / `CODEX_HOME`; a default or inherited home leaves the environment as it was (research R7) |
 | skill_dir | path | user skill folder: config `agents.<id>.skills`, else `<home>/skills` for Claude Code and Codex, `~/.gemini/config/skills` for Antigravity (not under its home; research R9) |
 | installed | bool | executable found on PATH (or configured command resolves) |
 | resume_cmd | template | e.g. `claude --resume {id}`; config-overridable |

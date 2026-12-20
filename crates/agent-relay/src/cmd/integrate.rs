@@ -14,15 +14,15 @@ const PLACEHOLDER: &str = "{{AGENT_RELAY}}";
 /// The snippet as shipped in `integrations/`.
 pub fn template(target: IntegrateTarget) -> &'static str {
     match target {
-        IntegrateTarget::Wezterm => include_str!("../../../../integrations/wezterm.lua"),
-        IntegrateTarget::Tmux => include_str!("../../../../integrations/tmux.conf"),
-        IntegrateTarget::Zellij => include_str!("../../../../integrations/zellij.kdl"),
-        IntegrateTarget::Kitty => include_str!("../../../../integrations/kitty.conf"),
-        IntegrateTarget::Wt => include_str!("../../../../integrations/wt.json"),
-        IntegrateTarget::Zsh => include_str!("../../../../integrations/zsh.zsh"),
-        IntegrateTarget::Bash => include_str!("../../../../integrations/bash.sh"),
-        IntegrateTarget::Fish => include_str!("../../../../integrations/fish.fish"),
-        IntegrateTarget::Pwsh => include_str!("../../../../integrations/pwsh.ps1"),
+        IntegrateTarget::Wezterm => include_str!("../../integrations/wezterm.lua"),
+        IntegrateTarget::Tmux => include_str!("../../integrations/tmux.conf"),
+        IntegrateTarget::Zellij => include_str!("../../integrations/zellij.kdl"),
+        IntegrateTarget::Kitty => include_str!("../../integrations/kitty.conf"),
+        IntegrateTarget::Wt => include_str!("../../integrations/wt.json"),
+        IntegrateTarget::Zsh => include_str!("../../integrations/zsh.zsh"),
+        IntegrateTarget::Bash => include_str!("../../integrations/bash.sh"),
+        IntegrateTarget::Fish => include_str!("../../integrations/fish.fish"),
+        IntegrateTarget::Pwsh => include_str!("../../integrations/pwsh.ps1"),
     }
 }
 

@@ -29,7 +29,7 @@ pub(crate) fn brief(ctx: &Context, reference: &str, last: Option<usize>, json: b
     ) {
         Ok(tail) => tail.turns,
         Err(error) => {
-            let detail = terminal_line(&masker.mask_str(&error.to_string())).into_owned();
+            let detail = terminal_line(&masker.mask_str(&ctx.lang.error(&error))).into_owned();
             let message = ctx.lang.t_args("brief-io", &[("detail", detail.into())]);
             return ctx.error(1, "brief_io", &message, json);
         }
@@ -70,7 +70,7 @@ fn load(ctx: &Context, reference: &str, json: bool) -> Result<(Session, Transcri
     match Transcript::load(&session, &masker) {
         Ok(transcript) => Ok((session, transcript)),
         Err(error) => {
-            let detail = terminal_line(&masker.mask_str(&error.to_string())).into_owned();
+            let detail = terminal_line(&masker.mask_str(&ctx.lang.error(&error))).into_owned();
             let message = ctx
                 .lang
                 .t_args("transcript-io", &[("detail", detail.into())]);

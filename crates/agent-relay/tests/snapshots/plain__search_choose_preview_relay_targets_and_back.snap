@@ -14,16 +14,17 @@ Type a number to choose a session, words to search, n for a new session, or q to
 Type a number to choose a session, words to search, n for a new session, or q to quit: Claude Code · Fix login redirect · app · N d ago
 Type r to resume, t to relay to another agent, p to preview, b to go back, or q to quit: Claude Code · Fix login redirect · aaa11111
 <temp>/app
-2026-12-08T01:02:03Z → 2026-12-08T01:02:03Z · 1 user turns
+2026-12-08 01:02 → 2026-12-08 01:02 · 1 user turns
 
-User · 2026-12-08T01:02:03Z
+User · 2026-12-08 01:02
 about Fix login redirect
 
-Assistant · 2026-12-08T01:02:03Z
+Assistant · 2026-12-08 01:02
 done
 Type r to resume, t to relay to another agent, p to preview, b to go back, or q to quit: Relay to:
 1. Codex
 2. Claude Code · new session
+The agent you choose will read this conversation (secrets in known formats are masked).
 Type the number of an agent, or b to go back: Type r to resume, t to relay to another agent, p to preview, b to go back, or q to quit: 1 session:
 1. Claude Code · Fix login redirect · app · N d ago
 Type a number to choose a session, words to search, n for a new session, or q to quit:

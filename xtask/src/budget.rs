@@ -7,8 +7,10 @@ use std::{
     process::Command,
 };
 
-pub fn run() -> Result<(), Box<dyn Error>> {
-    let binary = build_release()?;
+/// `target`: the target triple to build and measure, such as the static musl build that
+/// Linux users install; the host's by default.
+pub fn run(target: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let binary = build_release(target)?;
     let dir = tempfile::tempdir()?;
     let path = dir.path();
     let corpus = path.join("corpus");
@@ -89,19 +91,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn build_release() -> Result<PathBuf, Box<dyn Error>> {
+fn build_release(target: Option<&str>) -> Result<PathBuf, Box<dyn Error>> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
-        .args([
-            "build",
-            "--release",
-            "--locked",
-            "-p",
-            "agent-relay",
-            "--message-format=json",
-        ])
-        .stderr(std::process::Stdio::inherit())
-        .output()?;
+    let mut build = Command::new(cargo);
+    build.args([
+        "build",
+        "--release",
+        "--locked",
+        "-p",
+        "agent-relay",
+        "--message-format=json",
+    ]);
+    if let Some(target) = target {
+        build.args(["--target", target]);
+    }
+    let output = build.stderr(std::process::Stdio::inherit()).output()?;
     if !output.status.success() {
         return Err("release benchmark build failed".into());
     }

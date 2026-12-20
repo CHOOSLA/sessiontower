@@ -3,7 +3,7 @@
 Optional. Relay works without it (research R6); the skill lets an agent find a past session
 when the user asks for one by topic.
 
-Folder `skills/agent-relay/` in the repo, installed by `agent-relay skill install` as
+Folder `crates/agent-relay/skills/agent-relay/` in the repo, installed by `agent-relay skill install` as
 `<agent skill dir>/agent-relay/SKILL.md`, where the skill dir is data-model
 `AgentSpec.skill_dir` (research R9): `<home>/skills` for Claude Code and Codex, so agents moved
 with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` get the skill in the right place, and

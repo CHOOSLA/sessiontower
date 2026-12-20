@@ -3,13 +3,15 @@
 Every command that produces data accepts `--json` (machine output, stable within a MAJOR
 version). Human output may change freely, except the `show --transcript` page format below,
 which other agents follow and is part of the versioned contract. Errors go to stderr; JSON errors are
-`{"error": {"code": "...", "message": "..."}}`.
+`{"error": {"code": "...", "message": "..."}}`, where `code` is stable and `message` is for
+people, in the interface language.
 
 Global options: `--screen-reader` (plain line-by-line front-end instead of the TUI, research
 R17), `--lang <tag>` (overrides `ui.language` for this run), `--after-exit shell|close`
 (overrides `launch.after_exit` for this run; popup and shell-widget integrations pass
-`close`). JSON output and keys are never translated; human output follows the interface
-language. TUI keys: [keys.md](keys.md).
+`close`). JSON data and keys are never translated; human output follows the interface
+language, `--help` included (clap's own usage-error sentences stay English). TUI keys:
+[keys.md](keys.md).
 
 Secret masking (FR-018, research R15) applies to every output another program or agent can
 read: `list`, `search` and `show` in every form (`--json`, `--brief`, `--transcript`; titles,
@@ -20,7 +22,7 @@ across agents.
 
 | Command | Purpose | Exit codes |
 |---------|---------|------------|
-| `agent-relay` | Open the TUI (list → preview → resume / relay / new) | see below; 9 no agents found |
+| `agent-relay` | Open the TUI (list → preview → resume / relay / new) | see below; 9 no agents found; 11 standard input or output is not a terminal (use `--screen-reader` or a command) |
 | `agent-relay list [--agent A]... [--limit N] [--cwd PATH] [--json]` | Sessions newest first; all of them unless `--limit` | 0 |
 | `agent-relay search <query> [--agent A]... [--limit N] [--json]` | Same matching as the TUI filter (FR-003, research R13) | 0; 1 no match |
 | `agent-relay show <ref> --brief [--last N] [--json]` | Preview brief (same as the TUI pane) | 0; 3 ref not found; 4 ambiguous |
@@ -30,11 +32,11 @@ across agents.
 | `agent-relay relay <ref> --to <agent> [--print]` | Start target agent with the opening message; `--print` shows the command only | see below; 5 target not installed; 10 opening message cannot fit (see Rules) |
 | `agent-relay new <agent> [--cwd PATH] [--print]` | Start a new session (FR-006) | see below; 5 not installed |
 | `agent-relay integrate <wezterm\|tmux\|zellij\|kitty\|wt\|zsh\|bash\|fish\|pwsh>` | Print snippet | 0 |
-| `agent-relay skill install [--agent A]... [--dry-run]` | Optional: create `agent-relay/` in agents' skill folders; relay does not need it. Writes only when the folder is absent, or when it holds this tool's marker file and its files are unchanged since this tool wrote them (upgrade). Never overwrites anything else. | 0; 6 folder exists and was not written by this tool, or was edited (nothing written; message says which) |
+| `agent-relay skill install [--agent A]... [--dry-run]` | Optional: create `agent-relay/` in agents' skill folders; relay does not need it. Writes only when the folder is absent, or when it holds this tool's marker file and its files are unchanged since this tool wrote them (upgrade). Never overwrites anything else. | 0; 1 no agent in use, a named agent is disabled, or a write failed; 6 folder exists and was not written by this tool, or was edited (nothing written; message says which) |
 | `agent-relay doctor [--json]` | Agents found, roots, counts, skipped records, cache and state paths, timings of last launch | 0; 1 problems found |
 
 **Exit codes of commands that start an agent** (`agent-relay`, `resume`, `relay`, `new`): the
-tool's own codes (3, 4, 5, 8, 9, 10) are returned only when it fails before an agent
+tool's own codes (3, 4, 5, 8, 9, 10, 11) are returned only when it fails before an agent
 starts. Once an agent has started, the process exit code is that of the agent, or of the shell
 left behind when `after_exit = shell`; callers must not interpret it as a tool error.
 
@@ -121,6 +123,8 @@ Rules:
   (research R16); the English text above is the source string.
 - The card picker shows one footer line before a choice is made:
   `<target> will read this conversation (secrets in known formats are masked)` (FR-018).
+  Screen-reader mode has no highlighted card, so it prints `The agent you choose will read
+  this conversation (secrets in known formats are masked).` before asking for the number.
 - Transcript page format (`show --transcript`), versioned with the JSON schema MAJOR and not
   translated, so agents can rely on it in any interface language: a header with agent, title, folder, time span,
   turn count and number of masked secrets on page 1; turns as `### <role> · <time>` (role is the fixed token `user`, `assistant` or `tool`) followed

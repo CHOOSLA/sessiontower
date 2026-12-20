@@ -41,7 +41,7 @@ pub(crate) fn run(ctx: &Context, script: Option<&Path>, started: Instant) -> Exi
             .any(|agent| agent_installed(agent, &ctx.env))
             || !ctx.refresh().sessions.is_empty()
         {
-            (2, "terminal_required", "tui-terminal-required")
+            (11, "terminal_required", "tui-terminal-required")
         } else {
             (9, "no_agents", "tui-no-agents")
         };
@@ -56,7 +56,7 @@ pub(crate) fn run(ctx: &Context, script: Option<&Path>, started: Instant) -> Exi
                 "terminal_error",
                 &ctx.lang.t_args(
                     "tui-error",
-                    &[("detail", terminal_line(&error.to_string()).into())],
+                    &[("detail", terminal_line(&ctx.lang.error(&error)).into())],
                 ),
                 false,
             ),
@@ -75,7 +75,7 @@ pub(crate) fn run(ctx: &Context, script: Option<&Path>, started: Instant) -> Exi
             "terminal_error",
             &ctx.lang.t_args(
                 "tui-error",
-                &[("detail", terminal_line(&error.to_string()).into())],
+                &[("detail", terminal_line(&ctx.lang.error(&error)).into())],
             ),
             false,
         ),

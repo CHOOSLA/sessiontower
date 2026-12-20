@@ -38,6 +38,8 @@ impl TestHome {
             .env("AGENT_RELAY_CONFIG", path.join("config.toml"))
             .env("CLAUDE_CONFIG_DIR", path.join("claude"))
             .env("CODEX_HOME", path.join("codex"))
+            // Local times in the brief, as UTC on every machine.
+            .env("TZ", "UTC0")
             .env("PATH", path);
         Command::from_std(cmd)
     }

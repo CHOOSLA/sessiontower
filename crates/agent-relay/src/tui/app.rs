@@ -438,9 +438,8 @@ impl<'a> App<'a> {
             && !ch.is_control()
             && (mods - KeyModifiers::SHIFT).is_empty()
         {
-            self.capture_selection();
             self.filter.push(ch);
-            self.filter_rows();
+            self.refilter();
             return (None, true);
         }
         let action = key_spec(key).and_then(|spec| self.ctx.config.keys.action_for(&spec));
@@ -459,9 +458,11 @@ impl<'a> App<'a> {
                 return (None, true);
             }
             Some(Action::ClearFilter) => {
-                self.capture_selection();
-                self.filter.clear();
-                self.filter_rows();
+                // Clearing an empty filter changes nothing, so the selection stays.
+                if !self.filter.is_empty() {
+                    self.filter.clear();
+                    self.refilter();
+                }
                 return (None, true);
             }
             Some(Action::PreviewToggle) => {
@@ -486,9 +487,9 @@ impl<'a> App<'a> {
             KeyCode::Home => self.select(0),
             KeyCode::End => self.select(self.rows.len().saturating_sub(1)),
             KeyCode::Backspace => {
-                self.capture_selection();
-                self.filter.pop();
-                self.filter_rows();
+                if self.filter.pop().is_some() {
+                    self.refilter();
+                }
             }
             _ => return (None, false),
         }
@@ -507,6 +508,14 @@ impl<'a> App<'a> {
                 .selection()
                 .map(|session| (session.agent, session.id.clone()));
         }
+    }
+
+    /// The filter text changed: the best match is selected (US1/AC2). Refreshes, the folder
+    /// toggle and the picker keep the selected session instead (`capture_selection`).
+    fn refilter(&mut self) {
+        self.anchor = None;
+        self.filter_rows();
+        self.select(0);
     }
 
     fn select(&mut self, index: usize) {
@@ -646,6 +655,55 @@ mod tests {
             app.key(esc, start + Duration::from_millis(400)).0,
             Some(Outcome::Quit)
         );
+    }
+
+    #[test]
+    fn typing_selects_the_best_match_and_a_refresh_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::new(dir.path(), Os::current());
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config: Config::default(),
+            agents: Vec::new(),
+            lang: I18n::new("en"),
+        };
+        let start = Instant::now();
+        let mut app = App::new(&ctx, start);
+        let mut newest = Session::new(AgentId::Codex, "newest", "newest.jsonl").unwrap();
+        newest.title = "misc chores".into();
+        newest.user_texts = vec!["the login page again".into()];
+        newest.last_at = Some(2);
+        let mut titled = Session::new(AgentId::Claude, "titled", "titled.jsonl").unwrap();
+        titled.title = "login redirect".into();
+        titled.last_at = Some(1);
+        app.sessions = vec![newest, titled];
+        app.filter_rows();
+        assert_eq!(app.selection().unwrap().id, "newest");
+        for c in "login".chars() {
+            app.key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE), start);
+        }
+        // The newest session still matches through a message, but the title match ranks first.
+        assert_eq!(app.rows.len(), 2);
+        assert_eq!(app.selection().unwrap().id, "titled");
+        // A refresh keeps a session the user moved to, though it ranks lower.
+        app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), start);
+        assert_eq!(app.selection().unwrap().id, "newest");
+        app.capture_selection();
+        app.sessions.reverse();
+        app.filter_rows();
+        assert_eq!(app.rows.len(), 2);
+        assert_eq!(app.selection().unwrap().id, "newest");
+        // Deleting a character selects the best match again.
+        app.key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE), start);
+        assert_eq!(app.selection().unwrap().id, "titled");
+        // Backspace and clear on an empty filter leave the selection where it is.
+        app.filter.clear();
+        app.filter_rows();
+        app.key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), start);
+        let before = app.selection().unwrap().id.clone();
+        app.key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE), start);
+        assert_eq!(app.selection().unwrap().id, before);
     }
 
     #[test]

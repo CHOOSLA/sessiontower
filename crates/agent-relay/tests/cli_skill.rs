@@ -7,7 +7,7 @@ use common::TestHome;
 use serde_json::Value;
 use std::{fs, path::PathBuf};
 
-const SKILL: &str = include_str!("../../../skills/agent-relay/SKILL.md");
+const SKILL: &str = include_str!("../skills/agent-relay/SKILL.md");
 
 /// A test home whose Claude Code and Codex homes exist, so both count as in use.
 fn setup() -> (TestHome, PathBuf, PathBuf) {

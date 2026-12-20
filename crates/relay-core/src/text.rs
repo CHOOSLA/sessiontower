@@ -112,6 +112,32 @@ pub fn timestamp(at: Option<i64>) -> Option<String> {
     ))
 }
 
+/// `YYYY-MM-DD HH:MM` in the local time zone, for times people read (research R16); machine
+/// output keeps [`timestamp`]. The C library picks the zone, so `TZ` works where it does.
+pub fn local_time(at: Option<i64>) -> Option<String> {
+    let at = at?;
+    let seconds = libc::time_t::try_from(at.div_euclid(1000)).ok()?;
+    // SAFETY: `tm` is plain data that the call fills in; both pointers live for the call.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    #[cfg(unix)]
+    let ok = unsafe { !libc::localtime_r(&seconds, &mut tm).is_null() };
+    #[cfg(windows)]
+    let ok = unsafe { libc::localtime_s(&mut tm, &seconds) == 0 };
+    if !ok {
+        // Without a zone the time is still right, and says it is UTC.
+        let utc = timestamp(Some(at))?;
+        return Some(format!("{} {} UTC", &utc[..10], &utc[11..16]));
+    }
+    Some(format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

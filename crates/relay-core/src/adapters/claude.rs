@@ -338,9 +338,9 @@ pub fn relocate(
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     {
-        return Err(
-            io::Error::new(io::ErrorKind::InvalidInput, "invalid Claude session ID").into(),
-        );
+        return Err(crate::i18n::Text::new("error-session-id")
+            .io(io::ErrorKind::InvalidInput)
+            .into());
     }
     // Serialize relay copies without creating a lock file in the agent's store.
     fs::create_dir_all(cache)?;
@@ -384,7 +384,9 @@ pub fn relocate(
         || after.len() != before.len()
         || after.modified()? != before.modified()?
     {
-        return Err(io::Error::other("Claude transcript changed during the copy").into());
+        return Err(crate::i18n::Text::new("error-copy-changed")
+            .io(io::ErrorKind::Other)
+            .into());
     }
     if let Some(target) = existing {
         extend_prefix(&destination, staged.as_file_mut(), &target, bytes)?;
@@ -451,9 +453,9 @@ fn destination_metadata(path: &Path) -> std::io::Result<Option<std::fs::Metadata
     use std::{fs, io};
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() => Ok(Some(metadata)),
-        Ok(_) => Err(io::Error::other(
-            "Claude copy destination is not a regular file",
-        )),
+        Ok(_) => Err(crate::i18n::Text::new("error-copy-destination")
+            .arg("path", path.display().to_string())
+            .io(io::ErrorKind::Other)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }

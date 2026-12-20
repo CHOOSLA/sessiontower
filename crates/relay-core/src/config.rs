@@ -4,6 +4,7 @@
 //! The environment is passed in as an [`Env`] value so tests never touch process variables.
 //! A bad config never stops the tool: problems become `warnings`, reported by `doctor`.
 
+use crate::i18n::Text;
 use crate::model::{AgentId, AgentSpec, Rgb};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -451,8 +452,9 @@ pub struct Config {
     pub agents: BTreeMap<AgentId, AgentConfig>,
     pub keys: KeyMap,
     pub extra_secret_patterns: Vec<String>,
-    /// Problems found while reading; shown by `doctor`, never fatal.
-    pub warnings: Vec<String>,
+    /// Problems found while reading, never fatal; `doctor` shows them in the interface
+    /// language, and in English in its JSON.
+    pub warnings: Vec<Text>,
     /// The file read, if any.
     pub source: Option<PathBuf>,
 }
@@ -599,8 +601,11 @@ impl Config {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => {
                     let mut cfg = Config::default();
-                    cfg.warnings
-                        .push(format!("{}: cannot read ({e})", path.display()));
+                    cfg.warnings.push(
+                        Text::new("config-unreadable")
+                            .arg("path", path.display().to_string())
+                            .arg("detail", e.to_string()),
+                    );
                     return cfg;
                 }
             }
@@ -615,10 +620,8 @@ impl Config {
         let table: toml::Table = match text.parse() {
             Ok(t) => t,
             Err(e) => {
-                cfg.warnings.push(format!(
-                    "config is not valid TOML, using defaults: {}",
-                    e.message()
-                ));
+                cfg.warnings
+                    .push(Text::new("config-invalid-toml").arg("detail", e.message()));
                 return cfg;
             }
         };
@@ -632,7 +635,14 @@ impl Config {
                     match key {
                         "language" => r.string(v).map(|s| ui.language = s),
                         "theme" => r
-                            .choice(v, &[("auto", Theme::Auto), ("dark", Theme::Dark), ("light", Theme::Light)])
+                            .choice(
+                                v,
+                                &[
+                                    ("auto", Theme::Auto),
+                                    ("dark", Theme::Dark),
+                                    ("light", Theme::Light),
+                                ],
+                            )
                             .map(|t| ui.theme = t),
                         "screen_reader" => r.bool(v).map(|b| ui.screen_reader = b),
                         "reduce_motion" => r.bool(v).map(|b| ui.reduce_motion = b),
@@ -654,7 +664,10 @@ impl Config {
                     match key {
                         "use_shell" => r.bool(v).map(|b| l.use_shell = b),
                         "after_exit" => r
-                            .choice(v, &[("shell", AfterExit::Shell), ("close", AfterExit::Close)])
+                            .choice(
+                                v,
+                                &[("shell", AfterExit::Shell), ("close", AfterExit::Close)],
+                            )
                             .map(|a| l.after_exit = a),
                         "ignore_esc_ms" => r
                             .int(v)
@@ -665,12 +678,15 @@ impl Config {
                 }),
                 "agents" => {
                     let Some(agents) = value.as_table() else {
-                        r.warn("agents: expected a table");
+                        r.warn(Text::new("config-not-table").arg("path", "agents"));
                         continue;
                     };
                     for (name, body) in agents {
                         let Ok(id) = name.parse::<AgentId>() else {
-                            r.warn(&format!("agents.{name}: unknown agent"));
+                            r.warn(
+                                Text::new("config-unknown-agent")
+                                    .arg("path", format!("agents.{name}")),
+                            );
                             continue;
                         };
                         let path = format!("agents.{name}");
@@ -700,10 +716,12 @@ impl Config {
                     let spec = r.string(v).and_then(|s| KeySpec::parse(&s))?;
                     if spec.is_printable_without_modifier() {
                         // Known key, valid value, but not allowed: own warning, default kept.
-                        r.warn(&format!(
-                            "keys.{key}: `{spec}` is a typed character; it stays in the filter and the default `{}` is kept",
-                            cfg.keys.get(action)
-                        ));
+                        r.warn(
+                            Text::new("config-typed-key")
+                                .arg("path", format!("keys.{key}"))
+                                .arg("key", spec.to_string())
+                                .arg("default", cfg.keys.get(action).to_string()),
+                        );
                         return Some(());
                     }
                     cfg.keys.0.insert(action, spec);
@@ -719,7 +737,7 @@ impl Config {
                         let pats = pats?;
                         for p in &pats {
                             if regex::Regex::new(p).is_err() {
-                                r.warn(&format!("relay.extra_secret_patterns: `{p}` is not a valid regex; skipped"));
+                                r.warn(Text::new("config-bad-regex").arg("pattern", p.as_str()));
                             }
                         }
                         cfg.extra_secret_patterns = pats
@@ -730,7 +748,7 @@ impl Config {
                     }
                     _ => None,
                 }),
-                _ => r.warn(&format!("{section}: unknown section")),
+                _ => r.warn(Text::new("config-unknown-section").arg("path", section.as_str())),
             }
         }
         cfg
@@ -780,6 +798,7 @@ impl Config {
                     installed: false,
                     skill_installed: false,
                     home,
+                    home_from_config: c.root.is_some(),
                     skill_dir,
                     start_cmd: c.start.clone().unwrap_or_else(|| d.start.into()),
                     new_cmd: c.new.clone().unwrap_or_else(|| d.new.into()),
@@ -802,12 +821,12 @@ impl Config {
 
 /// Walks one table, warning on unknown keys and on values of the wrong type.
 struct Reader<'w> {
-    warnings: &'w mut Vec<String>,
+    warnings: &'w mut Vec<Text>,
 }
 
 impl Reader<'_> {
-    fn warn(&mut self, msg: &str) {
-        self.warnings.push(msg.to_string());
+    fn warn(&mut self, warning: Text) {
+        self.warnings.push(warning);
     }
 
     /// Calls `f` for each key; `f` returns `None` for an unknown key or a bad value.
@@ -816,16 +835,14 @@ impl Reader<'_> {
         F: FnMut(&mut Reader<'_>, &str, &toml::Value) -> Option<()>,
     {
         let Some(t) = value.as_table() else {
-            self.warn(&format!("{path}: expected a table"));
+            self.warn(Text::new("config-not-table").arg("path", path));
             return;
         };
         for (key, v) in t {
             let before = self.warnings.len();
             let ok = f(self, key, v).is_some();
             if !ok && self.warnings.len() == before {
-                self.warn(&format!(
-                    "{path}.{key}: unknown key or invalid value; ignored"
-                ));
+                self.warn(Text::new("config-unknown-key").arg("path", format!("{path}.{key}")));
             }
         }
     }

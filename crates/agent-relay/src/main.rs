@@ -1,7 +1,9 @@
 //! agent-relay: command-line entry point. Commands follow
 //! specs/001-session-relay/contracts/cli.md; exit code 2 is left to clap for usage errors.
+//! Help text lives in the locales as `cli-*` (help.rs), not in doc comments here.
 
 mod cmd;
+mod help;
 mod plain;
 mod tui;
 
@@ -10,11 +12,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Parser, Debug)]
-#[command(
-    name = "agent-relay",
-    version,
-    about = "Find, resume and relay coding-agent sessions"
-)]
+#[command(name = "agent-relay", version)]
 pub struct Cli {
     #[command(flatten)]
     pub global: GlobalOpts,
@@ -28,15 +26,12 @@ pub struct Cli {
 
 #[derive(Args, Debug, Clone)]
 pub struct GlobalOpts {
-    /// Plain line-by-line front-end instead of the full-screen list.
     #[arg(long, global = true)]
     pub screen_reader: bool,
 
-    /// Interface language for this run (overrides `ui.language`).
     #[arg(long, global = true, value_name = "TAG")]
     pub lang: Option<String>,
 
-    /// What stays open after the agent exits (overrides `launch.after_exit`).
     #[arg(long, global = true, value_enum)]
     pub after_exit: Option<AfterExit>,
 }
@@ -49,7 +44,6 @@ pub enum AfterExit {
 
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Sessions newest first.
     List {
         #[arg(long = "agent", value_name = "A")]
         agents: Vec<relay_core::model::AgentId>,
@@ -60,7 +54,6 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Same matching as the list filter.
     Search {
         query: String,
         #[arg(long = "agent", value_name = "A")]
@@ -70,7 +63,6 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Show a session: preview brief, paged transcript, or whole transcript as JSON.
     Show {
         #[arg(value_name = "REF")]
         reference: String,
@@ -85,14 +77,12 @@ pub enum Command {
         #[arg(long, conflicts_with = "transcript")]
         json: bool,
     },
-    /// Resume a session in its own agent and folder.
     Resume {
         #[arg(value_name = "REF")]
         reference: String,
         #[arg(long)]
         print: bool,
     },
-    /// Start another agent (or a new session of the same one) on this session.
     Relay {
         #[arg(value_name = "REF")]
         reference: String,
@@ -101,7 +91,6 @@ pub enum Command {
         #[arg(long)]
         print: bool,
     },
-    /// Start a new session of an agent.
     New {
         agent: relay_core::model::AgentId,
         #[arg(long, value_name = "PATH")]
@@ -109,17 +98,14 @@ pub enum Command {
         #[arg(long)]
         print: bool,
     },
-    /// Print the key-binding snippet for a terminal or shell.
     Integrate {
         #[arg(value_enum)]
         target: IntegrateTarget,
     },
-    /// Optional companion skill.
     Skill {
         #[command(subcommand)]
         action: SkillAction,
     },
-    /// Agents found, locations, counts and last-launch timings.
     Doctor {
         #[arg(long)]
         json: bool,
@@ -141,7 +127,6 @@ pub enum IntegrateTarget {
 
 #[derive(Subcommand, Debug)]
 pub enum SkillAction {
-    /// Create `agent-relay/` in agents' skill folders.
     Install {
         #[arg(long = "agent", value_name = "A")]
         agents: Vec<relay_core::model::AgentId>,
@@ -152,6 +137,7 @@ pub enum SkillAction {
 
 fn main() -> ExitCode {
     let started = std::time::Instant::now();
-    let cli = Cli::parse();
+    // Help, the version and usage errors are printed by a second, translated parse.
+    let cli = Cli::try_parse().unwrap_or_else(|_| help::parse());
     cmd::run(cli, started)
 }

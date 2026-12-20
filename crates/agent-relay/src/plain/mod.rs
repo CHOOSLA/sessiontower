@@ -17,6 +17,8 @@ use std::io::{self, BufRead, Write};
 
 /// Matches shown per search; a narrower search shows the rest.
 const SHOWN: usize = 10;
+/// Cells of a matched message line, around the matched words (FR-003).
+const MESSAGE_CELLS: usize = 100;
 
 pub(crate) fn run(
     ctx: &Context,
@@ -32,11 +34,17 @@ pub(crate) fn run(
     writeln!(out, "{}", lang.t("plain-intro"))?;
     let mut query = String::new();
     loop {
-        let matches: Vec<&Session> = search(&sessions, &Query::parse(&query), &ListScope::All)
-            .into_iter()
-            .map(|m| &sessions[m.index])
+        let parsed = Query::parse(&query);
+        let found = search(&sessions, &parsed, &ListScope::All);
+        let matches: Vec<&Session> = found.iter().map(|m| &sessions[m.index]).collect();
+        let messages: Vec<Option<String>> = found
+            .iter()
+            .map(|m| {
+                m.via_message
+                    .map(|line| parsed.excerpt(&terminal_line(line), MESSAGE_CELLS))
+            })
             .collect();
-        list(ctx, out, &matches)?;
+        list(ctx, out, &matches, &messages)?;
         let Some(answer) = ask(out, input, &lang.t("plain-choose"))? else {
             return Ok(Outcome::Quit);
         };
@@ -63,7 +71,14 @@ pub(crate) fn run(
     }
 }
 
-fn list(ctx: &Context, out: &mut dyn Write, matches: &[&Session]) -> io::Result<()> {
+/// `messages[i]`: the user message that made `matches[i]` match, when its title and folder
+/// did not.
+fn list(
+    ctx: &Context,
+    out: &mut dyn Write,
+    matches: &[&Session],
+    messages: &[Option<String>],
+) -> io::Result<()> {
     let lang = &ctx.lang;
     if matches.is_empty() {
         return writeln!(out, "{}", lang.t("plain-no-matches"));
@@ -74,8 +89,15 @@ fn list(ctx: &Context, out: &mut dyn Write, matches: &[&Session]) -> io::Result<
         lang.t_args("plain-matches", &[("count", (matches.len() as u64).into())])
     )?;
     let now = now_ms();
-    for (i, session) in matches.iter().take(SHOWN).enumerate() {
+    for (i, (session, message)) in matches.iter().zip(messages).take(SHOWN).enumerate() {
         writeln!(out, "{}. {}", i + 1, line(ctx, session, now))?;
+        if let Some(message) = message {
+            writeln!(
+                out,
+                "   {}",
+                lang.t_args("plain-via-message", &[("line", message.as_str().into())])
+            )?;
+        }
     }
     if matches.len() > SHOWN {
         let rest = (matches.len() - SHOWN) as u64;
@@ -187,6 +209,10 @@ fn choose_agent(
             None => writeln!(out, "{}. {}", i + 1, agent.display_name)?,
         }
     }
+    // Before the choice, as in the card picker (FR-018).
+    if source.is_some() {
+        writeln!(out, "{}", lang.t("plain-relay-notice"))?;
+    }
     loop {
         let Some(answer) = ask(out, input, &lang.t("plain-agent-choose"))? else {
             return Ok(None);
@@ -195,16 +221,7 @@ fn choose_agent(
             return Ok(None);
         }
         match number(&answer, order.len()) {
-            Some(i) if enabled[i] => {
-                if source.is_some() {
-                    let notice = lang.t_args(
-                        "picker-relay-notice",
-                        &[("target", order[i].display_name.as_str().into())],
-                    );
-                    writeln!(out, "{notice}")?;
-                }
-                return Ok(Some(order[i].id));
-            }
+            Some(i) if enabled[i] => return Ok(Some(order[i].id)),
             Some(i) => writeln!(
                 out,
                 "{}",

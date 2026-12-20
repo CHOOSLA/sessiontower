@@ -78,19 +78,10 @@ pub(crate) fn compose(
 }
 
 pub(crate) fn io_error(ctx: &Context, error: std::io::Error) -> ExitCode {
-    let batch = error
-        .get_ref()
-        .and_then(|inner| inner.downcast_ref::<launch::BatchFile>());
-    let message = match batch {
-        Some(launch::BatchFile(program)) => ctx.lang.t_args(
-            "relay-batch-file",
-            &[("program", terminal_line(&program.to_string_lossy()).into())],
-        ),
-        None => ctx.lang.t_args(
-            "relay-io",
-            &[("detail", terminal_line(&error.to_string()).into())],
-        ),
-    };
+    let message = ctx.lang.t_args(
+        "relay-io",
+        &[("detail", terminal_line(&ctx.lang.error(&error)).into())],
+    );
     ctx.error(1, "relay_io", &message, false)
 }
 

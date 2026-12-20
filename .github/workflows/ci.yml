@@ -18,6 +18,8 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: The crates package on their own (embedded files live inside them)
+        run: cargo package --workspace --exclude xtask --locked
       - uses: EmbarkStudios/cargo-deny-action@v2
       - name: Card art holds only the renderer and generated art (Constitution VII)
         # Art is generated from glyphs at run time or read from the user's own file; the
@@ -54,14 +56,23 @@ jobs:
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
           - { os: macos-15, target: aarch64-apple-darwin }
           - { os: macos-15-intel, target: x86_64-apple-darwin }
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          # The static musl builds that the release ships, so the budgets measure that binary.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      # The bundled SQLite is C. cc looks for `aarch64-linux-musl-gcc` on Arm, which musl-tools
+      # does not install, so both targets name the native `musl-gcc`.
+      - if: runner.os == 'Linux'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
       - run: cargo test --workspace --target ${{ matrix.target }}
       - run: cargo xtask ftl-check
-      - run: cargo xtask budget
+      - run: cargo xtask budget --target ${{ matrix.target }}

@@ -6,7 +6,7 @@ use crate::{
     mask::Masker,
     model::{AgentId, Role, Session, Turn, UNTITLED},
     state::write_atomic,
-    text::{terminal_line, timestamp},
+    text::{local_time, terminal_line},
 };
 use std::{
     collections::{HashSet, VecDeque},
@@ -55,7 +55,7 @@ pub fn turn_heading(turn: &Turn, lang: &I18n) -> String {
         Role::Assistant => "brief-assistant",
         Role::Tool => "brief-tool",
     });
-    if let Some(at) = timestamp(turn.at) {
+    if let Some(at) = local_time(turn.at) {
         format!("{role} · {at}")
     } else {
         role
@@ -87,11 +87,11 @@ pub fn header(session: &Session, lang: &I18n, mask: Option<&Masker>) -> String {
             ("cwd", cwd.into()),
             (
                 "first",
-                timestamp(session.first_at).unwrap_or_else(unknown).into(),
+                local_time(session.first_at).unwrap_or_else(unknown).into(),
             ),
             (
                 "last",
-                timestamp(session.last_at).unwrap_or_else(unknown).into(),
+                local_time(session.last_at).unwrap_or_else(unknown).into(),
             ),
             ("turns", session.user_turns.into()),
         ],

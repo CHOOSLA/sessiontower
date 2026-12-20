@@ -32,7 +32,7 @@ fn fake_agent(dir: &Path, name: &str) {
         if cfg!(windows) {
             "@exit 0\r\n"
         } else {
-            "exit 0\n"
+            "#!/bin/sh\nexit 0\n"
         },
     );
 }
@@ -119,12 +119,24 @@ fn resume_and_relay_end_the_flow_with_the_cli_command() {
     let resumed = run(&home, "1\nr\n", None);
     assert_eq!(resumed.code, Some(0), "{}", resumed.stdout);
     let relayed = run(&home, "2\nt\n1\n", None);
+    // The notice comes before the question that chooses the target (FR-018).
     assert!(
-        relayed
-            .stdout
-            .contains("Codex will read this conversation (secrets in known formats are masked)"),
+        relayed.stdout.contains(
+            "The agent you choose will read this conversation (secrets in known formats are \
+             masked).\nType the number of an agent"
+        ),
         "{}",
         relayed.stdout
+    );
+    // A session found only through a message says which message (FR-003).
+    let messages = run(&home, "about\nq\n", None);
+    assert!(
+        messages.stdout.contains("Fix login redirect · app · ")
+            && messages
+                .stdout
+                .contains("\n   Matched in a message: about Fix login redirect\n"),
+        "{}",
+        messages.stdout
     );
     // Wrong answers are refused in words, and the end of input quits.
     let wrong = run(&home, "9\nzzz-nothing\n", None);

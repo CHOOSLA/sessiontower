@@ -1,6 +1,7 @@
 //! Shell templates and the process that replaces the list when a session resumes.
 
 use crate::config::{AfterExit, Env, LaunchConfig, Os, command_args};
+use crate::i18n::Text;
 use crate::model::{AgentId, AgentSpec};
 use crate::relay::{Vars, quote, render, render_args};
 use std::{
@@ -24,10 +25,7 @@ pub fn resume_command(template: &str, id: &str, os: Os) -> io::Result<String> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "invalid agent session ID",
-        ));
+        return Err(Text::new("error-session-id").io(io::ErrorKind::InvalidInput));
     }
     let text = template.replace("{id}", id);
     if os == Os::Windows && text.trim_start().starts_with(['\'', '"']) {
@@ -37,7 +35,13 @@ pub fn resume_command(template: &str, id: &str, os: Os) -> io::Result<String> {
     }
 }
 
+/// Only a home set in the config is passed on. A default or inherited home is left alone:
+/// Claude Code reads `.claude.json` from inside `CLAUDE_CONFIG_DIR` when that is set, and from
+/// beside `~/.claude` when it is not, so setting it to the default changes its global config.
 fn apply_agent_home(cmd: &mut Command, agent: &AgentSpec) -> io::Result<()> {
+    if !agent.home_from_config {
+        return Ok(());
+    }
     let home_variable = match agent.id {
         AgentId::Claude => "CLAUDE_CONFIG_DIR",
         AgentId::Codex => "CODEX_HOME",
@@ -149,8 +153,11 @@ pub fn resume(
         let text = resume_command(&agent.resume_cmd, id, env.os)?;
         run_shell(agent, text, env, config, cwd)
     } else {
-        let args = command_args(&agent.resume_cmd, env.os)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid resume command"))?;
+        let args = command_args(&agent.resume_cmd, env.os).ok_or_else(|| {
+            Text::new("error-command")
+                .arg("command", agent.resume_cmd.as_str())
+                .io(io::ErrorKind::InvalidInput)
+        })?;
         let args = args.iter().map(|arg| arg.replace("{id}", id)).collect();
         run_args(agent, args, env, config, cwd)
     }
@@ -169,8 +176,11 @@ pub fn start_template(
     if config.use_shell {
         run_shell(agent, render(template, vars, env.os), env, config, cwd)
     } else {
-        let args = render_args(template, vars, env.os)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid start command"))?;
+        let args = render_args(template, vars, env.os).ok_or_else(|| {
+            Text::new("error-command")
+                .arg("command", template)
+                .io(io::ErrorKind::InvalidInput)
+        })?;
         run_args(agent, args, env, config, cwd)
     }
 }
@@ -213,12 +223,15 @@ fn run_args(
     config: &LaunchConfig,
     cwd: &Path,
 ) -> io::Result<ExitStatus> {
-    let program = env.which(&args[0]).ok_or(io::ErrorKind::NotFound)?;
+    let program = env.which(&args[0]).ok_or_else(|| {
+        Text::new("error-program-missing")
+            .arg("program", args[0].as_str())
+            .io(io::ErrorKind::NotFound)
+    })?;
     if env.os == Os::Windows && is_batch(&program) && args[1..].iter().any(|a| !batch_safe(a)) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            BatchFile(program),
-        ));
+        return Err(Text::new("error-batch-file")
+            .arg("program", program.display().to_string())
+            .io(io::ErrorKind::InvalidInput));
     }
     let mut cmd = Command::new(program);
     cmd.args(&args[1..]);
@@ -233,17 +246,6 @@ fn run_args(
 /// A `.cmd`/`.bat` program (npm installs agents this way on Windows). cmd.exe cannot receive a
 /// line break, a double quote or `%` in an argument intact, so a relay message cannot be passed
 /// to one directly; through PowerShell (`use_shell = true`) the agent's `.ps1` or `.exe` is used.
-#[derive(Debug)]
-pub struct BatchFile(pub PathBuf);
-
-impl std::fmt::Display for BatchFile {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} is a batch file", self.0.display())
-    }
-}
-
-impl std::error::Error for BatchFile {}
-
 fn is_batch(program: &Path) -> bool {
     program
         .extension()

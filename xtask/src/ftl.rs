@@ -1,6 +1,8 @@
-//! `cargo xtask ftl-check` (SC-008, research R16): every message of `locales/en.ftl` must exist
-//! in each language the binary embeds, with no variable English does not provide; other
-//! `.ftl` files only have their gaps listed.
+//! `cargo xtask ftl-check` (SC-008, research R16). The binary embeds every
+//! `crates/relay-core/locales/<lang>.ftl`. Each must use only the variables English provides,
+//! define no message English lacks and keep `relay-opening` short. English and Korean, which v1
+//! promises (FR-019), must also have every message; other languages show a missing message in
+//! English, and those messages are listed for the release notes.
 
 use fluent_syntax::ast::{Entry, Expression, InlineExpression, Pattern, PatternElement};
 use fluent_syntax::parser;
@@ -8,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-/// Languages embedded in the binary (`crates/relay-core/src/i18n.rs`).
-const SHIPPED: [&str; 2] = ["en", "ko"];
+/// Languages that must be complete (FR-019).
+const COMPLETE: [&str; 2] = ["en", "ko"];
 /// The relay opening message must stay short in every language (contracts/cli.md).
 const OPENING_MAX: usize = 500;
 
@@ -19,14 +21,23 @@ type Messages = BTreeMap<String, (BTreeSet<String>, String)>;
 struct File {
     lang: String,
     messages: usize,
-    shipped: bool,
-    gaps: Vec<String>,
+    /// Messages English has and this file lacks; they are shown in English.
+    missing: Vec<String>,
+    /// Mistakes that change what the binary shows.
+    errors: Vec<String>,
+}
+
+impl File {
+    fn fails(&self) -> bool {
+        !self.errors.is_empty()
+            || (COMPLETE.contains(&self.lang.as_str()) && !self.missing.is_empty())
+    }
 }
 
 /// `notes`: print the result as the Translations section of the release notes
 /// (.github/release-notes-template.md) instead of the plain report.
 pub fn run(root: &Path, notes: bool) -> Result<(), String> {
-    let files = check(root)?;
+    let files = check(&root.join("crates/relay-core/locales"))?;
     print!(
         "{}",
         if notes {
@@ -37,32 +48,19 @@ pub fn run(root: &Path, notes: bool) -> Result<(), String> {
     );
     let failures: Vec<&str> = files
         .iter()
-        .filter(|f| f.shipped && !f.gaps.is_empty())
+        .filter(|f| f.fails())
         .map(|f| f.lang.as_str())
         .collect();
     if failures.is_empty() {
         Ok(())
     } else {
-        Err(format!(
-            "shipped languages with gaps: {}",
-            failures.join(", ")
-        ))
+        Err(format!("languages that fail: {}", failures.join(", ")))
     }
 }
 
-fn check(root: &Path) -> Result<Vec<File>, String> {
-    let locales = root.join("locales");
-    let i18n = fs::read_to_string(root.join("crates/relay-core/src/i18n.rs"))
-        .map_err(|e| format!("i18n.rs: {e}"))?;
-    for lang in SHIPPED {
-        if !i18n.contains(&format!("locales/{lang}.ftl")) {
-            return Err(format!(
-                "{lang}.ftl is listed as shipped but not embedded in i18n.rs"
-            ));
-        }
-    }
+fn check(locales: &Path) -> Result<Vec<File>, String> {
     let english = messages(&locales.join("en.ftl"))?;
-    let mut paths: Vec<_> = fs::read_dir(&locales)
+    let mut paths: Vec<_> = fs::read_dir(locales)
         .map_err(|e| format!("{}: {e}", locales.display()))?
         .filter_map(Result::ok)
         .map(|e| e.path())
@@ -73,34 +71,34 @@ fn check(root: &Path) -> Result<Vec<File>, String> {
     for path in paths {
         let lang = path.file_stem().unwrap().to_string_lossy().into_owned();
         let found = messages(&path)?;
-        let mut gaps = Vec::new();
+        let mut missing = Vec::new();
+        let mut errors = Vec::new();
         for (key, (vars, _)) in &english {
             match found.get(key) {
-                None => gaps.push(format!("missing {key}")),
+                None => missing.push(key.clone()),
                 Some((theirs, _)) => {
                     for extra in theirs.difference(vars) {
-                        gaps.push(format!("{key} uses ${extra}, which English does not give"));
+                        errors.push(format!("{key} uses ${extra}, which English does not give"));
                     }
                 }
             }
         }
         for key in found.keys().filter(|k| !english.contains_key(*k)) {
-            gaps.push(format!("{key} is not in en.ftl"));
+            errors.push(format!("{key} is not in en.ftl"));
         }
         if let Some((_, text)) = found.get("relay-opening")
             && text.chars().count() > OPENING_MAX
         {
-            gaps.push(format!(
+            errors.push(format!(
                 "relay-opening is {} characters (at most {OPENING_MAX})",
                 text.chars().count()
             ));
         }
-        let shipped = SHIPPED.contains(&lang.as_str());
         files.push(File {
             lang,
             messages: found.len(),
-            shipped,
-            gaps,
+            missing,
+            errors,
         });
     }
     Ok(files)
@@ -109,18 +107,26 @@ fn check(root: &Path) -> Result<Vec<File>, String> {
 fn plain(files: &[File]) -> String {
     let mut out = String::new();
     for file in files {
-        if file.gaps.is_empty() {
+        if file.missing.is_empty() && file.errors.is_empty() {
             out += &format!("{}.ftl: {} messages, complete\n", file.lang, file.messages);
-        } else {
-            out += &format!(
-                "{}.ftl: {} gaps{}\n",
-                file.lang,
-                file.gaps.len(),
-                if file.shipped { "" } else { " (not shipped)" }
-            );
-            for gap in &file.gaps {
-                out += &format!("  {gap}\n");
+            continue;
+        }
+        out += &format!(
+            "{}.ftl: {} missing, {} errors{}\n",
+            file.lang,
+            file.missing.len(),
+            file.errors.len(),
+            if file.fails() {
+                ""
+            } else {
+                " (missing ones are shown in English)"
             }
+        );
+        for key in &file.missing {
+            out += &format!("  missing {key}\n");
+        }
+        for error in &file.errors {
+            out += &format!("  {error}\n");
         }
     }
     out
@@ -130,18 +136,24 @@ fn markdown(files: &[File]) -> String {
     let mut out = String::from("### Translations\n\n");
     for file in files {
         let lang = &file.lang;
-        if file.gaps.is_empty() {
+        if file.missing.is_empty() && file.errors.is_empty() {
             out += &format!("- `{lang}`: complete\n");
-        } else if file.shipped {
-            out += &format!("- `{lang}`: {} gaps:\n", file.gaps.len());
-        } else {
-            out += &format!(
-                "- `{lang}`: not in the binary yet, {} gaps:\n",
-                file.gaps.len()
-            );
+            continue;
         }
-        for gap in &file.gaps {
-            out += &format!("  - {gap}\n");
+        if !file.missing.is_empty() {
+            out += &format!(
+                "- `{lang}`: {} messages are shown in English:\n",
+                file.missing.len()
+            );
+            for key in &file.missing {
+                out += &format!("  - `{key}`\n");
+            }
+        }
+        if !file.errors.is_empty() {
+            out += &format!("- `{lang}`: {} errors:\n", file.errors.len());
+            for error in &file.errors {
+                out += &format!("  - {error}\n");
+            }
         }
     }
     out
@@ -221,51 +233,60 @@ fn inline_vars(inline: &InlineExpression<&str>, vars: &mut BTreeSet<String>, tex
 mod tests {
     use super::*;
 
-    fn file(lang: &str, shipped: bool, gaps: &[&str]) -> File {
+    fn file(lang: &str, missing: &[&str], errors: &[&str]) -> File {
         File {
             lang: lang.into(),
             messages: 3,
-            shipped,
-            gaps: gaps.iter().map(|g| g.to_string()).collect(),
+            missing: missing.iter().map(|g| g.to_string()).collect(),
+            errors: errors.iter().map(|g| g.to_string()).collect(),
         }
     }
 
     #[test]
-    fn notes_list_every_gap() {
+    fn notes_list_every_message_shown_in_english() {
         let files = [
-            file("en", true, &[]),
-            file(
-                "fr",
-                false,
-                &["missing relay-opening", "missing doctor-title"],
-            ),
+            file("en", &[], &[]),
+            file("fr", &["relay-opening", "doctor-title"], &[]),
         ];
         assert_eq!(
             markdown(&files),
             "### Translations\n\n\
              - `en`: complete\n\
-             - `fr`: not in the binary yet, 2 gaps:\n\
-             \x20 - missing relay-opening\n\
-             \x20 - missing doctor-title\n"
+             - `fr`: 2 messages are shown in English:\n\
+             \x20 - `relay-opening`\n\
+             \x20 - `doctor-title`\n"
         );
     }
 
     #[test]
-    fn plain_marks_unshipped_files() {
-        let files = [file("ko", true, &[]), file("fr", false, &["missing a"])];
+    fn only_promised_languages_must_be_complete() {
+        assert!(!file("fr", &["a"], &[]).fails());
+        assert!(file("ko", &["a"], &[]).fails());
+        assert!(file("fr", &[], &["a uses $x, which English does not give"]).fails());
         assert_eq!(
-            plain(&files),
-            "ko.ftl: 3 messages, complete\nfr.ftl: 1 gaps (not shipped)\n  missing a\n"
+            plain(&[file("fr", &["a"], &[])]),
+            "fr.ftl: 1 missing, 0 errors (missing ones are shown in English)\n  missing a\n"
         );
     }
 
     #[test]
-    fn repository_locales_are_complete() {
+    fn repository_locales_pass() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        for file in check(root).unwrap() {
-            if file.shipped {
-                assert!(file.gaps.is_empty(), "{}: {:?}", file.lang, file.gaps);
-            }
+        let files = check(&root.join("crates/relay-core/locales")).unwrap();
+        for lang in COMPLETE {
+            assert!(
+                files.iter().any(|f| f.lang == lang),
+                "{lang}.ftl is missing"
+            );
+        }
+        for file in files {
+            assert!(
+                !file.fails(),
+                "{}: {:?} {:?}",
+                file.lang,
+                file.missing,
+                file.errors
+            );
         }
     }
 }

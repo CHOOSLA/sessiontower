@@ -24,7 +24,7 @@ fn divergence(ctx: &Context) -> ExitCode {
 fn io_error(ctx: &Context, error: std::io::Error) -> ExitCode {
     let message = ctx.lang.t_args(
         "resume-io",
-        &[("detail", terminal_line(&error.to_string()).into())],
+        &[("detail", terminal_line(&ctx.lang.error(&error)).into())],
     );
     ctx.error(1, "resume_io", &message, false)
 }

@@ -139,12 +139,12 @@ crates/
             ├── theme.rs        # dark/light palettes, OSC 11 detection, NO_COLOR
             ├── bench.rs        # hidden --bench mode: scripted keys on TestBackend, writes LaunchStats
             └── art/            # braille z-buffer renderer (ported from handoff-rs), glyph extrusion
+    ├── integrations/           # {wezterm.lua,tmux.conf,zellij.kdl,kitty.conf,wt.json,zsh.zsh,bash.sh,fish.fish,pwsh.ps1}
+    ├── skills/agent-relay/SKILL.md
     └── tests/                  # CLI contract tests (assert_cmd), screen-reader and snippet tests
-locales/{en.ftl,ko.ftl}         # Fluent strings, embedded at build (research R16)
+crates/relay-core/locales/{en.ftl,ko.ftl}   # Fluent strings; build.rs embeds every file (research R16)
 fixtures/{claude,codex,agy}/<format-version>/   # miniature store trees incl. side files (R12)
 fixtures/secrets/               # published secret sample set + secret-free sample (SC-007)
-integrations/{wezterm.lua,tmux.conf,zellij.kdl,kitty.conf,wt.json,zsh.zsh,bash.sh,fish.fish,pwsh.ps1}
-skills/agent-relay/SKILL.md
 xtask/                          # anonymize fixtures, perf corpus, budget check, ftl-check
 deny.toml                       # bans network crates (Constitution V)
 README.md, CHANGELOG.md

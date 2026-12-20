@@ -157,7 +157,11 @@ fn bad_glyph_falls_back_with_warning() {
 fn unknown_keys_and_bad_toml_are_warnings_not_failures() {
     let cfg = Config::parse("[ui]\nlanguge = \"ko\"\n[nonsense]\nx = 1\n");
     assert_eq!(cfg.warnings.len(), 2, "{:?}", cfg.warnings);
-    assert!(cfg.warnings.iter().any(|w| w.contains("ui.languge")));
+    assert!(
+        cfg.warnings
+            .iter()
+            .any(|w| w.to_string().contains("ui.languge"))
+    );
 
     let cfg = Config::parse("[ui\nlanguage=");
     assert_eq!(cfg.warnings.len(), 1);
@@ -171,7 +175,7 @@ fn key_bindings_resolve_and_printable_keys_are_ignored() {
     // A printable key without Ctrl/Alt belongs to the filter: ignored, default kept.
     assert_eq!(cfg.keys.get(Action::Resume).to_string(), "enter");
     assert_eq!(cfg.warnings.len(), 1);
-    assert!(cfg.warnings[0].contains("keys.resume"));
+    assert!(cfg.warnings[0].to_string().contains("keys.resume"));
     assert_eq!(cfg.keys.get(Action::FolderToggle).to_string(), "ctrl-d");
 }
 

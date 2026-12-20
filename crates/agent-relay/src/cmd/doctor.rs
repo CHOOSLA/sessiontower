@@ -62,7 +62,7 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                 "cache": {"path": ctx.paths.cache, "entries": refresh.sessions.len(), "bytes": bytes},
                 "state": {"path": ctx.paths.state},
                 "last_launch": last_launch,
-                "config_warnings": ctx.config.warnings,
+                "config_warnings": ctx.config.warnings.iter().map(ToString::to_string).collect::<Vec<_>>(),
                 "color_warnings": colors,
                 "skill_warnings": skills,
             })
@@ -122,7 +122,7 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                 "{}",
                 ctx.lang.t_args(
                     "doctor-warning",
-                    &[("detail", terminal_line(warning).into())]
+                    &[("detail", terminal_line(&warning.render(&ctx.lang)).into())]
                 )
             );
         }

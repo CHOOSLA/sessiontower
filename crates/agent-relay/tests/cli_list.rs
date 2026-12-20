@@ -161,6 +161,96 @@ fn resume_resolves_references_and_refuses_unavailable_or_diverged_sessions() {
     home.command().assert().code(9);
 }
 
+/// A fake Claude Code that prints its session id and `CLAUDE_CONFIG_DIR`, or `unset`.
+fn fake_claude_printing_its_home(home: &TestHome) -> String {
+    #[cfg(windows)]
+    {
+        let path = home.temp.path().join("fake-home.cmd");
+        common::write_executable(
+            &path,
+            "@echo off\r\necho %~1\r\nif defined CLAUDE_CONFIG_DIR (echo %CLAUDE_CONFIG_DIR%) else (echo unset)\r\nexit /b 17\r\n",
+        );
+        let path = path.to_string_lossy();
+        if path.contains(' ') {
+            format!("'{path}' {{id}}")
+        } else {
+            format!("{path} {{id}}")
+        }
+    }
+    #[cfg(unix)]
+    {
+        common::write_executable(
+            &home.temp.path().join("fake-home"),
+            "#!/bin/sh\nprintf '%s\\n' \"$1\" \"${CLAUDE_CONFIG_DIR-unset}\"\nexit 17\n",
+        );
+        "fake-home {id}".to_owned()
+    }
+}
+
+/// The home variable is passed on only for `agents.<id>.root`; otherwise the agent gets the
+/// environment the user had, so Claude Code keeps reading its usual `~/.claude.json`.
+#[test]
+fn resume_leaves_an_unconfigured_agent_home_alone() {
+    let home = TestHome::new();
+    let resume = fake_claude_printing_its_home(&home);
+    home.config(&format!(
+        "[agents.claude]\nresume = {}\n",
+        serde_json::to_string(&resume).unwrap()
+    ));
+    let run = |command: &mut assert_cmd::Command| {
+        let output = command
+            .args(["--after-exit", "close", "resume", "claude:test-id"])
+            .assert()
+            .code(17)
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(output).unwrap()
+    };
+    // Default home: no variable before, none after.
+    claude_row(
+        &home.temp.path().join(".claude"),
+        "one",
+        "test-id",
+        home.temp.path(),
+        "A",
+    );
+    let mut command = home.command();
+    command.env_remove("CLAUDE_CONFIG_DIR");
+    let output = run(&mut command);
+    assert_eq!(output.lines().collect::<Vec<_>>(), ["test-id", "unset"]);
+    // Home from the variable: passed on exactly as the user set it.
+    claude_row(
+        &home.temp.path().join("claude"),
+        "one",
+        "test-id",
+        home.temp.path(),
+        "A",
+    );
+    let output = run(&mut home.command());
+    let given = home.temp.path().join("claude");
+    assert_eq!(output.lines().nth(1), Some(given.to_str().unwrap()));
+}
+
+/// Exit 2 is kept for usage errors; a list with no terminal to draw on has its own code.
+#[test]
+fn the_list_without_a_terminal_exits_11() {
+    let home = TestHome::new();
+    claude_row(
+        &home.temp.path().join("claude"),
+        "one",
+        "test-id",
+        home.temp.path(),
+        "A",
+    );
+    let stderr = home.command().assert().code(11).get_output().stderr.clone();
+    assert!(
+        String::from_utf8(stderr)
+            .unwrap()
+            .contains("interactive terminal")
+    );
+}
+
 #[test]
 fn resume_starts_the_configured_agent_in_the_sessions_folder() {
     let home = TestHome::new();

@@ -19,10 +19,11 @@ use std::{
 pub const SCHEMA_VERSION: u32 = 1;
 const FOLDER: &str = "agent-relay";
 const MARKER: &str = ".agent-relay-skill";
-/// The files of `skills/agent-relay/`, by their path inside the installed folder.
+/// The files of `crates/agent-relay/skills/agent-relay/`, by their path inside the installed
+/// folder.
 const FILES: &[(&str, &str)] = &[(
     "SKILL.md",
-    include_str!("../../../../skills/agent-relay/SKILL.md"),
+    include_str!("../../skills/agent-relay/SKILL.md"),
 )];
 
 /// data-model.md `SkillMarker`.
@@ -337,7 +338,7 @@ pub fn install(ctx: &Context, only: &[AgentId], dry_run: bool) -> ExitCode {
                     &[
                         ("agent", name.into()),
                         ("folder", shown.as_str().into()),
-                        ("detail", e.to_string().into()),
+                        ("detail", ctx.lang.error(&e).into()),
                     ]
                 )
             );

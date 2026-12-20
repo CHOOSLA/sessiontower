@@ -32,7 +32,15 @@ fn fake_agent(dir: &Path, name: &str) {
     } else {
         dir.join(name)
     };
-    write_executable(&path, "exit 0\n");
+    // musl does not run a script without `#!` through the shell.
+    write_executable(
+        &path,
+        if cfg!(windows) {
+            "@exit 0\r\n"
+        } else {
+            "#!/bin/sh\nexit 0\n"
+        },
+    );
 }
 
 fn stdout(assert: assert_cmd::assert::Assert) -> String {

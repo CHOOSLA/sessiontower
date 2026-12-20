@@ -96,6 +96,8 @@ pub struct AgentSpec {
     pub id: AgentId,
     pub display_name: String,
     pub home: PathBuf,
+    /// `home` comes from `agents.<id>.root`, so launched agents are pointed at it.
+    pub home_from_config: bool,
     pub skill_dir: PathBuf,
     pub installed: bool,
     pub resume_cmd: String,
@@ -252,6 +254,7 @@ mod tests {
             id: AgentId::Claude,
             display_name: "Claude Code".into(),
             home: PathBuf::new(),
+            home_from_config: false,
             skill_dir: PathBuf::new(),
             installed: true,
             resume_cmd: String::new(),

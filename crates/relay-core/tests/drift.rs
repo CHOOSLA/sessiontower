@@ -113,6 +113,23 @@ fn codex_and_antigravity_2026_records_are_known() {
     }
 }
 
+/// A 2025 Codex rollout has a time only in its header, which then dates the session.
+#[test]
+fn a_2025_codex_rollout_is_dated_by_its_header() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("rollout.jsonl");
+    let records = [
+        r#"{"id":"4a08f9f2","timestamp":"2025-09-02T01:39:03.857Z","instructions":null,"git":{}}"#,
+        r#"{"record_type":"state"}"#,
+        r#"{"type":"message","id":null,"role":"user","content":[{"type":"input_text","text":"hello"}]}"#,
+    ];
+    std::fs::write(&path, records.join("\n") + "\n").unwrap();
+    let state = common::strict_scan(adapter(AgentId::Codex), &path).unwrap();
+    assert_eq!(state.user_turns, 1);
+    assert_eq!(state.first_at, Some(1_756_777_143_857));
+    assert_eq!(state.last_at, state.first_at);
+}
+
 /// Untyped Codex records other than the 2025 header and state marker are still drift.
 #[test]
 fn unknown_untyped_codex_records_are_still_reported() {

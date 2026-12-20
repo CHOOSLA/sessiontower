@@ -187,7 +187,11 @@ formats is officially documented, hence fixtures (Constitution III).
   files have diverged, the session is still listed once (most recently active file, as the spec's edge case says, used for
   preview and relay, which are read-only) with a "diverged copies" marker, and resume is
   refused with the reason. Checking prefixes reads only the shorter file's length from each
-  and runs only when an id has more than one file.
+  and runs only when an id has more than one file. The result is kept in the index until
+  either file's size or modification time changes, because stores with many copies made every
+  refresh read gigabytes (4.3 GB for 163 sessions with copies on one real store). Like the
+  scan, this trusts the stamps: a rewrite that keeps both is not seen. A copy still being
+  written to changes its stamp on every append, so its pair is compared again each refresh.
 - **Sessions from other machines**: out of v1 (spec Clarifications Q4). Neither Claude Code nor
   Codex syncs history natively, and third-party sync tools differ in layout and path rewriting
   (claude-code-sync, claude-session-sync, codex-claude-transfer, codexSync, …), so the tool
@@ -262,8 +266,9 @@ formats is officially documented, hence fixtures (Constitution III).
   that is not on PATH, the message quoted the absolute path and added the PowerShell `&` line;
   running the printed load command with `&` in PowerShell printed page 1 whose footer repeats
   the quoted path. Each page rescans only the store of the agent named in the reference
-  (≈ 1.8 s here for Claude, ≈ 2.1 s for a bare prefix, which rescans every store), so a page
-  is never older than the conversation file.
+  (≈ 0.4 s here for Claude, ≈ 0.5 s for a bare prefix, which rescans every store, on a store
+  of 1,126 sessions once copy comparisons were kept), so a page is never older than the
+  conversation file.
   Still to do by hand: an interactive Tab relay into each target agent (quickstart 6), which
   needs a person at the terminal.
 - **Known limits found in review (2026-12-19, not fixed in v1)**: Windows PowerShell 5.1 (the
@@ -377,7 +382,13 @@ formats is officially documented, hence fixtures (Constitution III).
   `USER_INPUT` when a prompt is withdrawn. None of these is a turn, so all of them are now
   known and ignored; `tests/drift.rs` keeps a trimmed sample of each. After the change, 34
   warnings remain in 6 sessions, and they are real: lines of broken JSON. The index file moved to
-  `index-v4.bin` so cached warnings are recounted.
+  `index-v4.bin` so cached warnings are recounted. A manual bump is easy to miss: a v4 cache
+  written by a development build before the 2025 Codex format was known kept 20 of those
+  warnings for an unchanged file ([quickstart-results.md](quickstart-results.md)). Since
+  `index-v5.bin` the index, the brief cache and the Antigravity title cache are keyed by a
+  fingerprint of relay-core's source (`build.rs`), so entries made by other code are made
+  again. The cost: two builds sharing one cache, such as a release and a development build,
+  parse every store again each time the other one ran.
 
 ## R13. Search over the user's own messages
 

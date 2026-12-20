@@ -208,10 +208,13 @@ impl Adapter for Codex {
             ) => {}
             Some(kind) => return Err(BadRecord(format!("unknown record type {kind}"))),
             // The 2025 rollout format: an untyped header (`id`, `instructions`, `git`) and
-            // `{"record_type":"state"}` markers between items.
-            None if is_2025_header(&v) || v.get("record_type") == Some(&Value::from("state")) => {
+            // `{"record_type":"state"}` markers between items. Its items carry no time, so the
+            // header's time dates the session.
+            None if is_2025_header(&v) => {
+                st.spoke(item(&v).1);
                 return Ok(());
             }
+            None if v.get("record_type") == Some(&Value::from("state")) => return Ok(()),
             None => return Err(BadRecord("record without type".into())),
         }
         let (Some(it), at) = item(&v) else {

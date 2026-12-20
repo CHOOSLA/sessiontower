@@ -433,8 +433,10 @@ pub fn refresh_snapshot_with(
 
 // ------------------------------------------------------------------ title cache ---
 
+/// Titles read by other parsing code (`index::PARSER`) are read again.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct TitleCache {
+    parser: u64,
     entries: HashMap<String, (u64, i128, String)>,
 }
 
@@ -442,9 +444,13 @@ fn annotation_titles(home: &Path, cache: &Path) -> HashMap<String, String> {
     let cache_file = cache.join(TITLE_CACHE);
     let old: TitleCache = fs::read(&cache_file)
         .ok()
-        .and_then(|b| postcard::from_bytes(&b).ok())
+        .and_then(|b| postcard::from_bytes::<TitleCache>(&b).ok())
+        .filter(|cache| cache.parser == crate::index::PARSER)
         .unwrap_or_default();
-    let mut new = TitleCache::default();
+    let mut new = TitleCache {
+        parser: crate::index::PARSER,
+        ..TitleCache::default()
+    };
     let mut titles = HashMap::new();
     if let Ok(rd) = fs::read_dir(home.join("annotations")) {
         for e in rd.flatten() {
@@ -470,7 +476,7 @@ fn annotation_titles(home: &Path, cache: &Path) -> HashMap<String, String> {
             new.entries.insert(key, (size, mtime, title));
         }
     }
-    if new.entries != old.entries
+    if (new.parser, &new.entries) != (old.parser, &old.entries)
         && let Ok(b) = postcard::to_allocvec(&new)
     {
         let _ = crate::state::write_atomic(&cache_file, &b);

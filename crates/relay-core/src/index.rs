@@ -10,9 +10,19 @@ use std::path::{Path, PathBuf};
 
 /// The index file; the version in the name changes whenever the stored layout or the meaning of
 /// a field (such as the fingerprint) changes, so an old file is never misread.
-pub const INDEX_FILE: &str = "index-v4.bin";
-const OLD_INDEX_FILES: &[&str] = &["index-v1.bin", "index-v2.bin", "index-v3.bin"];
+pub const INDEX_FILE: &str = "index-v5.bin";
+const OLD_INDEX_FILES: &[&str] = &[
+    "index-v1.bin",
+    "index-v2.bin",
+    "index-v3.bin",
+    "index-v4.bin",
+];
 type EntryKey = (AgentId, PathBuf);
+type Stamp = (u64, i128);
+
+/// Fingerprint of the code that parsed the entries (build.rs). Entries parsed by other code,
+/// such as an older release, are parsed again, so a fix to an adapter reaches every session.
+pub(crate) const PARSER: u64 = include!(concat!(env!("OUT_DIR"), "/parser.rs"));
 
 #[derive(Debug, Serialize, Deserialize)]
 struct IndexEntry {
@@ -27,10 +37,21 @@ struct IndexEntry {
     is_subagent: bool,
 }
 
+/// Whether the shorter of two copies of a session is a prefix of the longer one, as found when
+/// both had these stamps. Comparing reads the whole shorter copy, too much for every refresh.
+#[derive(Debug, Serialize, Deserialize)]
+struct PrefixCheck {
+    short: Stamp,
+    long: Stamp,
+    same: bool,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Index {
+    parser: u64,
     entries: BTreeMap<EntryKey, IndexEntry>,
     selected: Vec<(EntryKey, bool)>,
+    prefixes: BTreeMap<(EntryKey, EntryKey), PrefixCheck>,
 }
 
 #[derive(Debug, Default)]
@@ -107,6 +128,9 @@ impl Index {
         only: Option<AgentId>,
         cache: &Path,
     ) -> Refresh {
+        // Rows parsed by other code still show until this refresh, which parses every store.
+        let reuse = self.parser == PARSER;
+        let only = only.filter(|_| reuse);
         let mut previous = std::mem::take(&mut self.entries);
         let mut store_warnings = BTreeMap::new();
         if let Some(only) = only {
@@ -135,12 +159,17 @@ impl Index {
             for file in reader.discover(&spec.home) {
                 let key = (spec.id, file.path.clone());
                 let old = previous.remove(&key);
-                let mut entry = match scan_entry(reader, &file, old.as_ref()) {
+                let mut entry = match scan_entry(reader, &file, old.as_ref().filter(|_| reuse)) {
                     Ok(Some(entry)) => entry,
                     Ok(None) => old.expect("unchanged file had a cached entry"),
                     Err(_) => {
                         warnings += 1;
-                        let Some(entry) = old else { continue };
+                        let Some(mut entry) = old else { continue };
+                        // Parsed by other code: a stamp no file has makes the next refresh
+                        // parse it, though the file has not changed.
+                        if !reuse {
+                            entry.mtime_ns = i128::MIN;
+                        }
                         entry
                     }
                 };
@@ -152,6 +181,7 @@ impl Index {
             }
             store_warnings.insert(spec.id, warnings);
         }
+        self.parser = PARSER;
         self.select_sessions();
         Refresh {
             sessions: self.sessions(),
@@ -170,12 +200,26 @@ impl Index {
             }
         }
         let mut selected = Vec::with_capacity(groups.len());
+        let mut prefixes = BTreeMap::new();
         for copies in groups.values() {
             let longest = copies.iter().max_by_key(|(_, entry)| entry.size).unwrap();
-            let diverged = copies.iter().any(|(key, entry)| {
-                // A copy that cannot be read now (deleted, locked) is not evidence of divergence.
-                key != &longest.0 && !is_prefix(&key.1, &longest.0.1, entry.size).unwrap_or(true)
-            });
+            let mut diverged = false;
+            for (key, entry) in copies.iter().filter(|(key, _)| key != &longest.0) {
+                let pair = ((*key).clone(), longest.0.clone());
+                let (short, long) = (stamp(entry), stamp(longest.1));
+                let check = match self.prefixes.remove(&pair) {
+                    Some(check) if check.short == short && check.long == long => Some(check),
+                    _ => is_prefix(&key.1, &longest.0.1, entry.size)
+                        .ok()
+                        .map(|same| PrefixCheck { short, long, same }),
+                };
+                // A copy that cannot be read now (deleted, locked) is not evidence of
+                // divergence, and is compared again next time.
+                diverged |= check.as_ref().is_some_and(|check| !check.same);
+                if let Some(check) = check {
+                    prefixes.insert(pair, check);
+                }
+            }
             let (key, entry) = if diverged {
                 copies
                     .iter()
@@ -186,12 +230,18 @@ impl Index {
             };
             selected.push((entry.state.last_at, (*key).clone(), diverged));
         }
+        // Pairs that are gone (a copy removed or no longer the longest) are dropped.
+        self.prefixes = prefixes;
         selected.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         self.selected = selected
             .into_iter()
             .map(|(_, key, diverged)| (key, diverged))
             .collect();
     }
+}
+
+fn stamp(entry: &IndexEntry) -> Stamp {
+    (entry.size, entry.mtime_ns)
 }
 
 fn scan_entry(
@@ -284,4 +334,47 @@ pub(crate) fn same_bytes(
         bytes -= n as u64;
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Config, Env, Os};
+
+    #[test]
+    fn entries_parsed_by_other_code_are_parsed_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let agent = Config::parse("")
+            .agents(&Env::new(tmp.path(), Os::Linux))
+            .into_iter()
+            .find(|agent| agent.id == AgentId::Claude)
+            .unwrap();
+        let folder = agent.home.join("projects/p");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(
+            folder.join("00000000-0000-4000-8000-000000000001.jsonl"),
+            r#"{"type":"user","message":{"content":"hi"},"timestamp":"2026-12-01T01:00:00Z"}"#
+                .to_owned()
+                + "\n",
+        )
+        .unwrap();
+        let cache = tmp.path().join("cache");
+        let agents = std::slice::from_ref(&agent);
+        let mut index = Index::default();
+        assert_eq!(index.refresh(agents, &cache).sessions[0].user_turns, 1);
+        // What an older parser might have stored for the same unchanged file.
+        let stale = |index: &mut Index| {
+            index.entries.values_mut().next().unwrap().state.user_turns = 7;
+        };
+        stale(&mut index);
+        assert_eq!(index.refresh(agents, &cache).sessions[0].user_turns, 7);
+        stale(&mut index);
+        index.parser = PARSER ^ 1;
+        let rows = index.refresh_only(agents, Some(AgentId::Codex), &cache);
+        assert_eq!(
+            rows.sessions[0].user_turns, 1,
+            "every store is parsed again"
+        );
+        assert_eq!(index.parser, PARSER);
+    }
 }

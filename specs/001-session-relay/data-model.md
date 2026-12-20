@@ -116,7 +116,12 @@ State: `Composed → Launched` (no persistence; dry-run prints `command`).
 
 `cache_dir/index-v{N}.bin` — map transcript path → { size, mtime_ns, parse
 offset (for append-only tail parsing), fingerprint, Session snapshot incl. `user_texts` }.
-Bumping N invalidates; a save removes files of older versions. When a file has grown, parsing
+Bumping N invalidates; a save removes files of older versions. The index also stores a
+fingerprint of the parsing code (a hash of relay-core's source made by `build.rs`): when it
+differs, every store is parsed again while the cached rows still show, so a fix to an adapter
+reaches files that have not changed. For an id with more than one file, whether the shorter
+copy is a prefix of the longest is kept with both files' size and mtime and checked again only
+when one changes (research R5). When a file has grown, parsing
 continues from the stored offset only if the fingerprint still matches: a hash of the first
 4 KiB and the last 64 KiB before the offset. An edit of the same length elsewhere in the old
 part is not detected until the file is rewritten with a new size; otherwise the whole file is

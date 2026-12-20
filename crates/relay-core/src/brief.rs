@@ -323,7 +323,8 @@ impl BriefCache {
     pub fn key_for(agent: AgentId, path: &Path, title: &str) -> io::Result<BriefKey> {
         let stamp = metadata_stamp(&fs::metadata(path)?);
         let mut hasher = DefaultHasher::new();
-        (1u8, agent, path, stamp, title).hash(&mut hasher);
+        // A brief made by other parsing code is made again.
+        (1u8, crate::index::PARSER, agent, path, stamp, title).hash(&mut hasher);
         Ok(BriefKey {
             digest: hasher.finish(),
             transcript_bytes: stamp.0,

@@ -95,6 +95,36 @@ fn duplicates_choose_the_longest_prefix_or_the_last_spoken_to() {
     assert!(index.sessions_for(&[]).is_empty());
 }
 
+/// Comparing copies reads the whole shorter one, so the result is kept while neither changes.
+#[test]
+fn copies_are_compared_again_only_when_one_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let agent = claude(tmp.path());
+    let cache = tmp.path().join("cache");
+    let first = row("aaaa", 1);
+    let short = project(&agent.home, "short", &first);
+    project(&agent.home, "long", &(first + &row("more", 2)));
+    let mut index = Index::load(&cache);
+    let diverged = |index: &mut Index| {
+        index.refresh(std::slice::from_ref(&agent), &cache).sessions[0].diverged
+    };
+    assert!(!diverged(&mut index));
+    index.save(&cache).unwrap();
+    let mut index = Index::load(&cache);
+
+    // Other bytes with the same size and time: the kept result stands, as the scan's does.
+    let before = fs::metadata(&short).unwrap().modified().unwrap();
+    fs::write(&short, row("bbbb", 1)).unwrap();
+    let set_time = |time| {
+        let file = fs::OpenOptions::new().write(true).open(&short).unwrap();
+        file.set_modified(time).unwrap();
+    };
+    set_time(before);
+    assert!(!diverged(&mut index));
+    set_time(before + std::time::Duration::from_secs(1));
+    assert!(diverged(&mut index));
+}
+
 #[test]
 fn truncated_and_same_size_rewrites_are_parsed_again() {
     let tmp = tempfile::tempdir().unwrap();

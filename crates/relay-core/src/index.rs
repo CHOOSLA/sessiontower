@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The index file; the version in the name changes whenever the stored layout or the meaning of
 /// a field (such as the fingerprint) changes, so an old file is never misread.
@@ -21,8 +22,9 @@ const OLD_INDEX_FILES: &[&str] = &[
 type EntryKey = (AgentId, PathBuf);
 type Stamp = (u64, i128);
 
-/// Fingerprint of the code that parsed the entries (build.rs). Entries parsed by other code,
-/// such as an older release, are parsed again, so a fix to an adapter reaches every session.
+/// Fingerprint of the code that parses entries: the adapters, this module and what they use
+/// (build.rs). Entries parsed by other code, such as an older release, are parsed again, so a
+/// fix to an adapter reaches every session.
 pub(crate) const PARSER: u64 = include!(concat!(env!("OUT_DIR"), "/parser.rs"));
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -253,37 +255,46 @@ impl Index {
                 self.entries.insert(key, entry);
             }
         }
+        let mut sides = BTreeMap::new();
+        let mut jobs = Vec::new();
         for spec in agents
             .iter()
             .filter(|spec| only.is_none_or(|id| spec.id == id))
         {
             let reader = adapter(spec.id);
             let side = reader.side(&spec.home, cache);
-            let mut warnings = side.warnings;
-            for file in reader.discover(&spec.home) {
-                let key = (spec.id, file.path.clone());
-                let old = previous.remove(&key);
-                let mut entry = match scan_entry(reader, &file, old.as_ref().filter(|_| reuse)) {
-                    Ok(Some(entry)) => entry,
-                    Ok(None) => old.expect("unchanged file had a cached entry"),
-                    Err(_) => {
-                        warnings += 1;
-                        let Some(mut entry) = old else { continue };
-                        // Parsed by other code: a stamp no file has makes the next refresh
-                        // parse it, though the file has not changed.
-                        if !reuse {
-                            entry.mtime_ns = i128::MIN;
-                        }
-                        entry
-                    }
-                };
-                let session = reader.finish(&file, &entry.state, &side);
-                entry.title = session.title;
-                entry.cwd = session.cwd;
-                entry.is_subagent = session.is_subagent;
-                self.entries.insert(key, entry);
+            store_warnings.insert(spec.id, side.warnings);
+            sides.insert(spec.id, side);
+            for found in reader.discover(&spec.home) {
+                let old = previous.remove(&(spec.id, found.path.clone()));
+                jobs.push(Job {
+                    agent: spec.id,
+                    found,
+                    old,
+                });
             }
-            store_warnings.insert(spec.id, warnings);
+        }
+        for (job, scanned) in scan_all(jobs, reuse) {
+            let Job { agent, found, old } = job;
+            let mut entry = match scanned {
+                Ok(Some(entry)) => entry,
+                Ok(None) => old.expect("unchanged file had a cached entry"),
+                Err(_) => {
+                    *store_warnings.entry(agent).or_default() += 1;
+                    let Some(mut entry) = old else { continue };
+                    // Parsed by other code: a stamp no file has makes the next refresh
+                    // parse it, though the file has not changed.
+                    if !reuse {
+                        entry.mtime_ns = i128::MIN;
+                    }
+                    entry
+                }
+            };
+            let session = adapter(agent).finish(&found, &entry.state, &sides[&agent]);
+            entry.title = session.title;
+            entry.cwd = session.cwd;
+            entry.is_subagent = session.is_subagent;
+            self.entries.insert((agent, found.path), entry);
         }
         self.parser = PARSER;
         self.select_sessions();
@@ -348,14 +359,91 @@ fn stamp(entry: &IndexEntry) -> Stamp {
     (entry.size, entry.mtime_ns)
 }
 
+/// A transcript to scan, with its cached entry.
+struct Job {
+    agent: AgentId,
+    found: Found,
+    old: Option<IndexEntry>,
+}
+
+/// Most parallel scans: past this, reading competes for the disk more than parsing gains.
+const SCAN_THREADS: usize = 8;
+
+/// Scans the jobs, parsing the files that changed on several threads: after an upgrade every
+/// file has, and one thread took 20 s for the 7 GB of a real store with the files in the OS
+/// cache, up to 84 s without (quickstart-results). Largest files go first, so the last thread
+/// is not left with the biggest one. The calling thread works too, so the scan finishes even
+/// if no other thread can be started.
+fn scan_all(jobs: Vec<Job>, reuse: bool) -> Vec<(Job, io::Result<Option<IndexEntry>>)> {
+    let scan = |job: &Job| {
+        let old = job.old.as_ref().filter(|_| reuse);
+        scan_entry(adapter(job.agent), &job.found, old)
+    };
+    let (mut parse, same): (Vec<Job>, Vec<Job>) = jobs.into_iter().partition(|job| {
+        !job.old
+            .as_ref()
+            .filter(|_| reuse)
+            .is_some_and(|old| unchanged(old, &job.found))
+    });
+    let mut done: Vec<_> = same.into_iter().map(|job| (job, Ok(None))).collect();
+    parse.sort_by_key(|job| std::cmp::Reverse(job.found.size));
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(SCAN_THREADS)
+        .min(parse.len());
+    if threads <= 1 {
+        done.extend(parse.into_iter().map(|job| {
+            let scanned = scan(&job);
+            (job, scanned)
+        }));
+        return done;
+    }
+    let next = AtomicUsize::new(0);
+    let mut results: Vec<Option<io::Result<Option<IndexEntry>>>> =
+        std::iter::repeat_with(|| None).take(parse.len()).collect();
+    let work = || {
+        let mut out = Vec::new();
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let Some(job) = parse.get(at) else { break out };
+            out.push((at, scan(job)));
+        }
+    };
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (1..threads)
+            .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, work).ok())
+            .collect();
+        let mut done = work();
+        for worker in workers {
+            done.extend(
+                worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            );
+        }
+        for (at, scanned) in done {
+            results[at] = Some(scanned);
+        }
+    });
+    done.extend(
+        parse
+            .into_iter()
+            .zip(results)
+            .map(|(job, scanned)| (job, scanned.expect("every job was scanned"))),
+    );
+    done
+}
+
+fn unchanged(entry: &IndexEntry, found: &Found) -> bool {
+    entry.id == found.id && entry.size == found.size && entry.mtime_ns == found.mtime_ns
+}
+
 fn scan_entry(
     reader: &dyn Adapter,
     found: &Found,
     previous: Option<&IndexEntry>,
 ) -> io::Result<Option<IndexEntry>> {
-    if previous.is_some_and(|entry| {
-        entry.id == found.id && entry.size == found.size && entry.mtime_ns == found.mtime_ns
-    }) {
+    if previous.is_some_and(|entry| unchanged(entry, found)) {
         return Ok(None);
     }
     let mut file = File::open(&found.path)?;

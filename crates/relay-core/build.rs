@@ -1,15 +1,16 @@
 //! Embeds every `locales/<lang>.ftl`, so adding a language needs only its file (FR-019), and
-//! fingerprints the code that parses transcripts, so a cached index made by other code is
-//! parsed again.
+//! fingerprints the code that parses transcripts and makes briefs, so a cache made by other
+//! code is made again.
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     path::{Path, PathBuf},
 };
 
 fn main() {
     locales();
-    parser();
+    fingerprints();
 }
 
 fn locales() {
@@ -46,29 +47,130 @@ fn locales() {
     fs::write(target, out).unwrap();
 }
 
-/// Every source file counts: telling which ones shape the index is not worth one stale cache.
-/// Dependencies are not counted: a parsing change there is a reason to bump `INDEX_FILE`.
-fn parser() {
+/// A module is `src/<name>.rs` or everything under `src/<name>/`; its files are paths relative
+/// to `src` with their bytes.
+type Modules = BTreeMap<String, Vec<(String, Vec<u8>)>>;
+
+/// Each fingerprint: the file it is written to under `OUT_DIR` and the modules it starts from.
+const CLOSURES: [(&str, &[&str]); 2] = [("parser", &["adapters", "index"]), ("brief", &["brief"])];
+
+/// The index is keyed by the code that parses transcripts, and the brief cache by the code that
+/// makes briefs, so a cache made by other code is made again. Only those modules and lib.rs
+/// count: a release that changes neither keeps the cache, which on a large store saves a
+/// minute's parse. Dependencies are not counted: a parsing change there is a reason to bump
+/// `INDEX_FILE`.
+///
+/// With `RELAY_CORE_CLOSURE=<name>` the modules outside that closure are left out of the build
+/// (lib.rs), so `cargo check` fails if closure code reaches them in a way `mentions` does not
+/// see, such as `use crate::text as t` or a method defined in another module. CI checks both.
+fn fingerprints() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     println!("cargo:rerun-if-changed={}", src.display());
-    let mut files = Vec::new();
-    collect(&src, &mut files);
-    files.sort();
+    println!("cargo:rerun-if-env-changed=RELAY_CORE_CLOSURE");
+    let modules = modules(&src);
+    let lib = fs::read(src.join("lib.rs")).expect("readable src/lib.rs");
+    let names: Vec<String> = modules.keys().map(|name| format!("{name:?}")).collect();
+    println!(
+        "cargo::rustc-check-cfg=cfg(outside_closure, values({}))",
+        names.join(", ")
+    );
+    let check = env::var("RELAY_CORE_CLOSURE").ok();
+    let out = Path::new(&env::var("OUT_DIR").unwrap()).to_path_buf();
+    for (name, roots) in CLOSURES {
+        let closure = closure(&modules, roots);
+        if check.as_deref() == Some(name) {
+            for module in modules
+                .keys()
+                .filter(|module| !closure.contains(module.as_str()))
+            {
+                println!("cargo::rustc-cfg=outside_closure={module:?}");
+            }
+        }
+        let hash = fingerprint(&modules, &closure, &lib);
+        fs::write(out.join(format!("{name}.rs")), format!("{hash:#018x}\n")).unwrap();
+    }
+    if let Some(check) = check {
+        assert!(
+            CLOSURES.iter().any(|(name, _)| *name == check),
+            "RELAY_CORE_CLOSURE must name one of the fingerprints: parser, brief"
+        );
+    }
+}
+
+fn modules(src: &Path) -> Modules {
+    let mut modules = Modules::new();
+    for entry in fs::read_dir(src).expect("readable src/") {
+        let path = entry.expect("readable src/").path();
+        let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let mut files = Vec::new();
+        if path.is_dir() {
+            collect(&path, &mut files);
+        } else if path.extension().is_some_and(|x| x == "rs") && name != "lib" {
+            files.push(path);
+        } else {
+            continue;
+        }
+        let files: Vec<_> = files
+            .into_iter()
+            // An editor's temporary file may vanish meanwhile.
+            .filter_map(|file| {
+                let text = fs::read(&file).ok()?;
+                let name = file.strip_prefix(src).unwrap().to_string_lossy();
+                Some((name.replace('\\', "/"), text))
+            })
+            .collect();
+        // `src/foo.rs` and `src/foo/` are one module.
+        modules.entry(name).or_default().extend(files);
+    }
+    for files in modules.values_mut() {
+        files.sort();
+    }
+    modules
+}
+
+/// The roots and every module they mention, transitively. A module is mentioned by `<name>::`,
+/// as in `crate::model::Session` and `use crate::{model::Session}`; a mention that is not a
+/// path into this crate only adds a module, which costs a needless parse, never a stale cache.
+/// Other uses are caught by the `RELAY_CORE_CLOSURE` build.
+fn closure<'a>(modules: &'a Modules, roots: &[&'a str]) -> BTreeSet<&'a str> {
+    let mut todo: Vec<&str> = roots.to_vec();
+    let mut seen = BTreeSet::new();
+    while let Some(name) = todo.pop() {
+        let files = modules
+            .get(name)
+            .unwrap_or_else(|| panic!("src/ has no module {name}"));
+        if !seen.insert(name) {
+            continue;
+        }
+        for other in modules.keys() {
+            if !seen.contains(other.as_str()) && files.iter().any(|(_, text)| mentions(text, other))
+            {
+                todo.push(other);
+            }
+        }
+    }
+    seen
+}
+
+/// lib.rs counts in every closure: re-exports and macros there are used without a module path.
+fn fingerprint(modules: &Modules, closure: &BTreeSet<&str>, lib: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
-    for file in files {
-        let name = file
-            .strip_prefix(&src)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
-        // An editor's temporary file may vanish meanwhile.
-        let Ok(text) = fs::read(&file) else { continue };
-        for byte in name.bytes().chain([0]).chain(text) {
+    let files = closure.iter().flat_map(|name| &modules[*name]);
+    for (path, text) in std::iter::once(&("lib.rs".to_string(), lib.to_vec())).chain(files) {
+        for byte in path.bytes().chain([0]).chain(text.iter().copied()) {
             hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
         }
     }
-    let target = Path::new(&env::var("OUT_DIR").unwrap()).join("parser.rs");
-    fs::write(target, format!("{hash:#018x}\n")).unwrap();
+    hash
+}
+
+fn mentions(text: &[u8], module: &str) -> bool {
+    let needle = format!("{module}::");
+    let needle = needle.as_bytes();
+    text.windows(needle.len()).enumerate().any(|(at, window)| {
+        window == needle
+            && (at == 0 || !(text[at - 1].is_ascii_alphanumeric() || text[at - 1] == b'_'))
+    })
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {

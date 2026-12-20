@@ -22,6 +22,8 @@ pub const TURN_LIMIT: usize = 1200;
 const BLOCK: usize = 64 * 1024;
 const CACHE_LIMIT: u64 = 50_000_000;
 const MAX_ENTRY: u64 = 80 * 1024;
+/// Fingerprint of the code that makes briefs (build.rs).
+const BRIEF: u64 = include!(concat!(env!("OUT_DIR"), "/brief.rs"));
 
 pub struct Brief {
     pub header: String,
@@ -323,8 +325,8 @@ impl BriefCache {
     pub fn key_for(agent: AgentId, path: &Path, title: &str) -> io::Result<BriefKey> {
         let stamp = metadata_stamp(&fs::metadata(path)?);
         let mut hasher = DefaultHasher::new();
-        // A brief made by other parsing code is made again.
-        (1u8, crate::index::PARSER, agent, path, stamp, title).hash(&mut hasher);
+        // A brief made by other code is made again.
+        (1u8, BRIEF, agent, path, stamp, title).hash(&mut hasher);
         Ok(BriefKey {
             digest: hasher.finish(),
             transcript_bytes: stamp.0,

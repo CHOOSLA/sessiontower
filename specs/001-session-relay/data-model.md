@@ -119,9 +119,10 @@ of the last refresh (each listed session's fields without `user_texts`, read alo
 first frame, research R3), then the map transcript path → { size, mtime_ns, parse offset (for
 append-only tail parsing), fingerprint, Session snapshot incl. `user_texts` }.
 Bumping N invalidates; a save removes files of older versions. The index also stores a
-fingerprint of the parsing code (a hash of relay-core's source made by `build.rs`): when it
-differs, every store is parsed again while the cached rows, message texts included, still
-show, so a fix to an adapter reaches files that have not changed. For an id with more than one file, whether the shorter
+fingerprint of the parsing code (a hash `build.rs` makes of the adapters, the index and the
+modules they name): when it differs, every store is parsed again while the cached rows,
+message texts included, still show, so a fix to an adapter reaches files that have not
+changed. For an id with more than one file, whether the shorter
 copy is a prefix of the longest is kept with both files' size and mtime and checked again only
 when one changes (research R5). When a file has grown, parsing
 continues from the stored offset only if the fingerprint still matches: a hash of the first

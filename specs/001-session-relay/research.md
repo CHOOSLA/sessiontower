@@ -396,10 +396,19 @@ formats is officially documented, hence fixtures (Constitution III).
   `index-v4.bin` so cached warnings are recounted. A manual bump is easy to miss: a v4 cache
   written by a development build before the 2025 Codex format was known kept 20 of those
   warnings for an unchanged file ([quickstart-results.md](quickstart-results.md)). Since
-  `index-v5.bin` the index, the brief cache and the Antigravity title cache are keyed by a
-  fingerprint of relay-core's source (`build.rs`), so entries made by other code are made
-  again. The cost: two builds sharing one cache, such as a release and a development build,
-  parse every store again each time the other one ran.
+  `index-v5.bin` the index and the Antigravity title cache are keyed by a fingerprint of the
+  code that parses (`build.rs`: lib.rs, the adapters, the index and every module they name as
+  `<module>::`, transitively), and the brief cache by one of the code that makes briefs, so
+  entries made by other code are made again. A release that changes only other modules, such
+  as `launch.rs` or `relay.rs`, keeps the cache; `config.rs` is inside, through `state.rs`. A
+  module used without its name, such as `use crate::text as t`, would escape the scan, so CI
+  builds relay-core with only each closure's modules (`RELAY_CORE_CLOSURE`), which fails
+  then. Files that need parsing are parsed on up to 8 threads, largest first. From an empty
+  cache, with the files in the OS cache, a full parse of the 7 GB store took 20.6–21.4 s on
+  one thread and 5.8–6.2 s after; without them it had taken up to 84 s. The first command
+  after an upgrade took 4.1 s, less than from empty because the copy comparisons (R5) are
+  kept. Two builds of different parsing code that share one cache, such as a release and a
+  development build, still parse every store again each time the other one ran.
 
 ## R13. Search over the user's own messages
 

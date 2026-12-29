@@ -26,6 +26,7 @@ struct PtyState {
     raw: Vec<u8>,
     eof: bool,
     osc_replied: bool,
+    dsr_scanned: usize,
 }
 
 struct PtyHarness {
@@ -91,6 +92,7 @@ impl PtyHarness {
                 raw: Vec::new(),
                 eof: false,
                 osc_replied: false,
+                dsr_scanned: 0,
             }),
             Condvar::new(),
         ));
@@ -109,12 +111,27 @@ impl PtyHarness {
                         break;
                     }
                     Ok(n) => {
+                        let mut dsr_count = 0usize;
                         let mut reply_now = None;
                         {
                             let (lock, cvar) = &*shared_bg;
                             let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
+                            let old_dsr_scanned = st.dsr_scanned;
                             st.raw.extend_from_slice(&buf[..n]);
                             st.parser.process(&buf[..n]);
+                            // Answer Windows Server 2022 ConPTY startup DSR (\x1b[6n) immediately.
+                            let scan_start = old_dsr_scanned.saturating_sub(3);
+                            let mut off = 0;
+                            while let Some(pos) =
+                                find_bytes(&st.raw[scan_start + off..], b"\x1b[6n")
+                            {
+                                let end_pos = scan_start + off + pos + 4;
+                                if end_pos > old_dsr_scanned {
+                                    dsr_count += 1;
+                                }
+                                off += pos + 4;
+                            }
+                            st.dsr_scanned = st.raw.len();
                             if let Some(ref reply) = osc_reply
                                 && !st.osc_replied
                                 && contains_bytes(&st.raw, b"\x1b]11;?")
@@ -123,6 +140,15 @@ impl PtyHarness {
                                 reply_now = Some(reply.clone());
                             }
                             cvar.notify_all();
+                        }
+                        if dsr_count > 0
+                            && let Some(w_arc) = writer_bg.upgrade()
+                            && let Ok(mut w) = w_arc.lock()
+                        {
+                            for _ in 0..dsr_count {
+                                let _ = w.write_all(b"\x1b[1;1R");
+                            }
+                            let _ = w.flush();
                         }
                         if let Some(reply) = reply_now
                             && let Some(w_arc) = writer_bg.upgrade()
@@ -547,7 +573,7 @@ fn pty_keyboard_navigation_preview_scroll_and_live_language_toggle() {
     pty.wait_until(Duration::from_secs(5), |screen, _| {
         !screen.contents().contains("[스크롤]")
     });
-    pty.send(b"Older");
+    pty.send(b"Huge");
     pty.wait_until(Duration::from_secs(5), |screen, _| {
         screen.contents().contains("1/1")
     });

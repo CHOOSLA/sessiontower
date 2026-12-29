@@ -80,10 +80,9 @@ impl Context {
         json: bool,
     ) -> Result<&'a Session, ExitCode> {
         let report = |status, code, key| {
-            let display = mask.map_or_else(
-                || std::borrow::Cow::Borrowed(reference),
-                |mask| mask.mask(reference).0,
-            );
+            let display = mask.map_or(std::borrow::Cow::Borrowed(reference), |mask| {
+                mask.mask(reference).0
+            });
             let message = self
                 .lang
                 .t_args(key, &[("reference", terminal_line(&display).into())]);

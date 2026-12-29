@@ -8,6 +8,8 @@ the tagged version into the GitHub release, so each section is written in the sh
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-30
+
 First release: one list of Claude Code, Codex and Antigravity sessions, from which a session
 can be resumed in its own agent or handed to another agent.
 

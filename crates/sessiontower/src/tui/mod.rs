@@ -7,6 +7,8 @@ mod memory;
 mod osc;
 mod picker;
 mod preview;
+#[cfg(test)]
+mod probe;
 pub(crate) mod theme;
 
 pub(crate) use app::Outcome;

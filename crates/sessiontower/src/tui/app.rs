@@ -960,6 +960,26 @@ impl<'a> App<'a> {
         self.preview.ready()
     }
 
+    #[cfg(test)]
+    pub(super) fn probe_filter_rows(&mut self) {
+        self.filter_rows();
+    }
+
+    #[cfg(test)]
+    pub(super) fn probe_preview_scroll_offset(&self) -> usize {
+        self.preview.scroll_offset()
+    }
+
+    #[cfg(test)]
+    pub(super) fn probe_preview_window_loaded(&self) -> bool {
+        self.preview.window_loaded()
+    }
+
+    #[cfg(test)]
+    pub(super) fn probe_set_all_available(&mut self) {
+        self.availability = Some(AgentId::ALL.iter().map(|&id| (id, true, true)).collect());
+    }
+
     /// Counts sessions matching the current folder scope across all agents and per agent.
     pub(super) fn agent_counts(&self) -> (usize, Vec<(AgentId, usize)>) {
         let mut counts: Vec<(AgentId, usize)> = if self.ctx.agents.is_empty() {

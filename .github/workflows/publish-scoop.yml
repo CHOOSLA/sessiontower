@@ -17,8 +17,21 @@ jobs:
       PLAN: ${{ inputs.plan }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Check Scoop bucket token
+        id: check
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+        run: |
+          if [ -z "${TOKEN:-}" ]; then
+            echo "::warning::SCOOP_BUCKET_TOKEN is not set yet; skipping Scoop bucket update."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Read the release
         id: release
+        if: steps.check.outputs.enabled == 'true'
         run: |
           set -euo pipefail
           tag=$(jq -r '.announcement_tag' <<<"$PLAN")
@@ -26,17 +39,20 @@ jobs:
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
       - name: Fetch the Windows archive checksum
         id: sum
+        if: steps.check.outputs.enabled == 'true'
         run: |
           set -euo pipefail
           asset=sessiontower-x86_64-pc-windows-msvc.zip
           gh release download "${{ steps.release.outputs.tag }}" -R "$GITHUB_REPOSITORY" -p "$asset.sha256"
           echo "sha256=$(cut -d' ' -f1 "$asset.sha256")" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
         with:
           repository: CHOOSLA/scoop-bucket
           token: ${{ secrets.SCOOP_BUCKET_TOKEN }}
           path: bucket
       - name: Write and push the manifest
+        if: steps.check.outputs.enabled == 'true'
         working-directory: bucket
         env:
           VERSION: ${{ steps.release.outputs.version }}

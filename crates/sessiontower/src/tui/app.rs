@@ -1649,7 +1649,7 @@ mod tests {
         assert_eq!(out, None);
         assert_eq!(app.focus, Focus::List);
 
-        // Clicking language pill and Ctrl+L both toggle live language.
+        // Clicking language pill and Ctrl+L both cycle across all shipped languages.
         let lr = app.layout_rects.lang_pill.expect("lang pill rect");
         app.mouse(
             MouseEvent {
@@ -1660,7 +1660,14 @@ mod tests {
             },
             Instant::now(),
         );
-        assert_eq!(app.lang.lang(), "en");
+        assert_eq!(app.lang.lang(), "ja");
+        for expected in ["zh", "es", "en"] {
+            app.key(
+                KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL),
+                Instant::now(),
+            );
+            assert_eq!(app.lang.lang(), expected);
+        }
         app.draw(&mut terminal).unwrap();
         assert!(text(&terminal).contains("Search"));
         app.key(

@@ -6,7 +6,7 @@ Every key is optional; absent file = defaults.
 
 ```toml
 [ui]
-language = "auto"        # auto = OS setting; or a tag like "en", "ko" (UI and relay message);
+language = "auto"        # auto = OS setting; or a tag like "en", "ko", "ja", "zh", "es" (UI and relay message);
                          # a tag with no translation gives English and a doctor warning.
                          # In the TUI, Ctrl+L or clicking the language badge cycles shipped
                          # locales for that run only (config.toml is never modified).

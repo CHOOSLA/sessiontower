@@ -322,6 +322,20 @@ impl Picker {
                 modal_h,
             );
             self.modal_rect = Some(modal_rect);
+            // Clear any background wide glyph straddling the modal's left/right border so
+            // its continuation cell cannot corrupt the rounded frame in terminals or ratatui.
+            let buf = frame.buffer_mut();
+            for y in modal_rect.y..modal_rect.bottom() {
+                if modal_rect.x > 0
+                    && sessiontower_core::text::width(buf[(modal_rect.x - 1, y)].symbol()) == 2
+                {
+                    buf[(modal_rect.x - 1, y)].set_symbol(" ");
+                }
+                let right_edge = modal_rect.right().saturating_sub(1);
+                if sessiontower_core::text::width(buf[(right_edge, y)].symbol()) == 2 {
+                    buf[(right_edge, y)].set_symbol(" ");
+                }
+            }
             frame.render_widget(Clear, modal_rect);
             let outer_border = if theme.has_color() {
                 theme.accent_style()

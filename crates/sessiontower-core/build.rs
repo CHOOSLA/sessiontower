@@ -42,8 +42,18 @@ fn locales() {
             (lang, path.to_string_lossy().into_owned())
         })
         .collect();
-    // English is the source and comes first.
-    langs.sort_by_key(|(lang, _)| (lang != "en", lang.clone()));
+    // English comes first, followed by the promised shipped locales in cycle order.
+    langs.sort_by_key(|(lang, _)| {
+        let rank = match lang.as_str() {
+            "en" => 0,
+            "ko" => 1,
+            "ja" => 2,
+            "zh" => 3,
+            "es" => 4,
+            _ => 5,
+        };
+        (rank, lang.clone())
+    });
     assert!(
         langs.first().is_some_and(|(lang, _)| lang == "en"),
         "locales/en.ftl is missing"

@@ -495,7 +495,13 @@ impl<'a> Probe<'a> {
             if Picker::modal(area)
                 && let Some(modal) = self.app.picker.as_ref().and_then(|p| p.modal_rect)
             {
-                assert_box_corners(buf, modal, "picker_modal", w, h);
+                assert_box_corners(
+                    buf,
+                    modal,
+                    &format!("picker_modal lang={} rect={modal:?}", self.app.lang.lang()),
+                    w,
+                    h,
+                );
             }
         } else if w >= 36 && h >= 12 {
             if let Some(sb) = self.app.layout_rects.search_box {
@@ -800,7 +806,7 @@ fn probe_resolution_and_theme_matrix_upholds_every_frame_invariant() {
         Some(Background::Rgb([0x24, 0x27, 0x3a])),
     ];
 
-    for lang in ["ko", "en"] {
+    for lang in ["ko", "en", "ja", "zh", "es"] {
         let ctx = make_ctx(&corpus.home, lang, true);
         let mut probe = Probe::new(&ctx, corpus.sessions.clone(), 120, 36, None);
         for &(w, h) in &sizes {
@@ -862,13 +868,12 @@ fn probe_mouse_and_keyboard_full_journey_and_live_i18n() {
     probe.click(sp.x, sp.y);
     probe.click(sp.x, sp.y);
 
-    // Click language pill to switch to EN and back to KO.
-    let lp = probe.app.layout_rects.lang_pill.expect("lang pill");
-    probe.click(lp.x, lp.y);
-    assert_eq!(probe.app.lang.lang(), "en");
-    let lp = probe.app.layout_rects.lang_pill.expect("lang pill");
-    probe.click(lp.x, lp.y);
-    assert_eq!(probe.app.lang.lang(), "ko");
+    // Click language pill across all 5 shipped languages back to KO.
+    for expected in ["ja", "zh", "es", "en", "ko"] {
+        let lp = probe.app.layout_rects.lang_pill.expect("lang pill");
+        probe.click(lp.x, lp.y);
+        assert_eq!(probe.app.lang.lang(), expected);
+    }
 
     // Click preview -> navigate with PgUp/PgDn/Home/End -> click search box to restore List focus.
     assert!(probe.app.select_reference("claude:latest-huge-markdown"));
@@ -893,16 +898,25 @@ fn probe_mouse_and_keyboard_full_journey_and_live_i18n() {
     probe.press(KeyCode::Char('u'), KeyModifiers::CONTROL);
     assert_eq!(probe.app.rows.len(), corpus.sessions.len());
 
-    // Open picker on (untitled) session -> Ctrl+L updates (제목 없음) <-> (untitled) live.
+    // Open picker on (untitled) session -> Ctrl+L updates localized untitled label live.
     assert!(probe.app.select_reference("codex:untitled-warnings"));
     probe.open_and_settle();
     probe.press(KeyCode::Tab, KeyModifiers::NONE);
     assert!(probe.screen_text().contains("(제목 없음)"));
-    probe.press(KeyCode::Char('l'), KeyModifiers::CONTROL);
-    assert_eq!(probe.app.lang.lang(), "en");
-    assert!(probe.screen_text().contains("(untitled)"));
-    probe.press(KeyCode::Char('l'), KeyModifiers::CONTROL);
-    assert_eq!(probe.app.lang.lang(), "ko");
+    for (expected_lang, expected_label) in [
+        ("ja", "(無題)"),
+        ("zh", "(无标题)"),
+        ("es", "(sin título)"),
+        ("en", "(untitled)"),
+        ("ko", "(제목 없음)"),
+    ] {
+        probe.press(KeyCode::Char('l'), KeyModifiers::CONTROL);
+        assert_eq!(probe.app.lang.lang(), expected_lang);
+        assert!(
+            probe.screen_text().contains(expected_label),
+            "expected {expected_label} for {expected_lang}"
+        );
+    }
 
     // Click outside modal dismisses picker.
     probe.click(0, 0);

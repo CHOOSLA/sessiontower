@@ -11,7 +11,7 @@ use std::fs;
 use std::path::Path;
 
 /// Languages that must be complete (FR-019).
-const COMPLETE: [&str; 2] = ["en", "ko"];
+const COMPLETE: [&str; 5] = ["en", "ko", "ja", "zh", "es"];
 /// The relay opening message must stay short in every language (contracts/cli.md).
 const OPENING_MAX: usize = 500;
 

@@ -561,7 +561,7 @@ fn pty_keyboard_navigation_preview_scroll_and_live_language_toggle() {
     });
     pty.send(b"\x0c");
     pty.wait_until(Duration::from_secs(5), |screen, _| {
-        screen.contents().contains("Search")
+        screen.contents().contains("検索")
     });
     pty.send(b"\x03");
     assert_eq!(pty.wait_exit(Duration::from_secs(5)), 0);

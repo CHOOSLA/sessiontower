@@ -258,6 +258,9 @@ mod tests {
         assert_eq!(choose_language(Some("ko"), "en", Some("en-US")), "ko");
         assert_eq!(choose_language(None, "ko-KR", Some("en-US")), "ko");
         assert_eq!(choose_language(None, "auto", Some("ko_KR.UTF-8")), "ko");
+        assert_eq!(choose_language(None, "auto", Some("ja-JP")), "ja");
+        assert_eq!(choose_language(None, "auto", Some("zh_CN.UTF-8")), "zh");
+        assert_eq!(choose_language(None, "auto", Some("es-MX")), "es");
         assert_eq!(choose_language(None, "auto", Some("fr-FR")), "en");
         assert_eq!(choose_language(Some("xx"), "auto", None), "en");
         // A chosen language without a file is English, not the OS language.
@@ -296,10 +299,11 @@ mod tests {
     #[test]
     fn next_language_cycles_shipped_languages() {
         let langs = shipped_languages();
-        assert!(langs.contains(&"en") && langs.contains(&"ko"));
-        let en = I18n::new("en");
-        let ko = en.next_language();
-        assert_eq!(ko.lang(), "ko");
-        assert_eq!(ko.next_language().lang(), "en");
+        assert_eq!(langs, vec!["en", "ko", "ja", "zh", "es"]);
+        let mut cur = I18n::new("en");
+        for expected in ["ko", "ja", "zh", "es", "en"] {
+            cur = cur.next_language();
+            assert_eq!(cur.lang(), expected);
+        }
     }
 }

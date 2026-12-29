@@ -55,7 +55,7 @@ AI 코딩 대화 기록은 Claude Code, Codex, Antigravity마다 서로 다른 �
 | Homebrew | `brew install CHOOSLA/tap/sessiontower` |
 | Scoop | `scoop bucket add choosla https://github.com/CHOOSLA/scoop-bucket` 후 `scoop install sessiontower` |
 | winget | `winget install CHOOSLA.sessiontower` |
-| Cargo | `cargo install --locked --git https://github.com/CHOOSLA/sessiontower sessiontower` |
+| Cargo | `cargo install --locked sessiontower` (또는 `--git https://github.com/CHOOSLA/sessiontower`) |
 
 Windows x86_64, macOS(Apple Silicon 및 Intel), Linux x86_64 및 aarch64(static musl) 아카이브와 `.sha256` 체크섬은 [릴리스 페이지](https://github.com/CHOOSLA/sessiontower/releases)에 게시됩니다.
 

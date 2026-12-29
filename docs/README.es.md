@@ -55,7 +55,7 @@ Las conversaciones de programación con IA acaban dispersas en carpetas distinta
 | Homebrew | `brew install CHOOSLA/tap/sessiontower` |
 | Scoop | `scoop bucket add choosla https://github.com/CHOOSLA/scoop-bucket` y luego `scoop install sessiontower` |
 | winget | `winget install CHOOSLA.sessiontower` |
-| Cargo | `cargo install --locked --git https://github.com/CHOOSLA/sessiontower sessiontower` |
+| Cargo | `cargo install --locked sessiontower` (o `--git https://github.com/CHOOSLA/sessiontower`) |
 
 Los archivos para Windows x86_64, macOS (Apple Silicon e Intel) y Linux x86_64 / aarch64 (musl estático) con sumas `.sha256` están en la [página de lanzamientos](https://github.com/CHOOSLA/sessiontower/releases).
 

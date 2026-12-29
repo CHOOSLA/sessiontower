@@ -55,7 +55,7 @@ Claude Code、Codex 与 Antigravity 的对话记录各自散落在不同的本�
 | Homebrew | `brew install CHOOSLA/tap/sessiontower` |
 | Scoop | `scoop bucket add choosla https://github.com/CHOOSLA/scoop-bucket` 然后 `scoop install sessiontower` |
 | winget | `winget install CHOOSLA.sessiontower` |
-| Cargo | `cargo install --locked --git https://github.com/CHOOSLA/sessiontower sessiontower` |
+| Cargo | `cargo install --locked sessiontower` (或 `--git https://github.com/CHOOSLA/sessiontower`) |
 
 Windows x86_64、macOS (Apple Silicon 与 Intel) 及 Linux x86_64 / aarch64 (静态 musl) 的发布包与 `.sha256` 校验文件可在 [Releases 页面](https://github.com/CHOOSLA/sessiontower/releases) 获取。
 

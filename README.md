@@ -55,7 +55,7 @@ AI coding conversations end up scattered across separate folders for Claude Code
 | Homebrew | `brew install CHOOSLA/tap/sessiontower` |
 | Scoop | `scoop bucket add choosla https://github.com/CHOOSLA/scoop-bucket` then `scoop install sessiontower` |
 | winget | `winget install CHOOSLA.sessiontower` |
-| Cargo | `cargo install --locked --git https://github.com/CHOOSLA/sessiontower sessiontower` |
+| Cargo | `cargo install --locked sessiontower` (or `--git https://github.com/CHOOSLA/sessiontower`) |
 
 Release archives for Windows x86_64, macOS (Apple silicon and Intel) and Linux x86_64 and aarch64 (static musl) are published on the [releases page](https://github.com/CHOOSLA/sessiontower/releases), each with a `.sha256` checksum.
 

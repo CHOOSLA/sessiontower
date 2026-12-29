@@ -1,0 +1,70 @@
+# Called by release.yml after the release is hosted: publishes sessiontower-core and then
+# sessiontower to crates.io idempotently (Constitution "Platform & Distribution", T097).
+# Needs the secret CARGO_REGISTRY_TOKEN with publish access to both crates.
+name: publish-crates
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+jobs:
+  crates:
+    runs-on: ubuntu-24.04
+    env:
+      PLAN: ${{ inputs.plan }}
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - name: Read the release
+        id: release
+        run: |
+          set -euo pipefail
+          tag=$(jq -r '.announcement_tag' <<<"$PLAN")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify registry token and workspace version
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "::error::CARGO_REGISTRY_TOKEN secret is required to publish crates to crates.io"
+            exit 1
+          fi
+          manifest_version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "sessiontower") | .version')
+          if [ "$manifest_version" != "$VERSION" ]; then
+            echo "::error::Workspace version $manifest_version does not match tag version $VERSION"
+            exit 1
+          fi
+      - name: Publish crates in dependency order (idempotent)
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          publish_if_missing() {
+            local crate="$1"
+            local index_url="$2"
+            if curl -fsSL "$index_url" 2>/dev/null | jq -e --arg v "$VERSION" 'select(.vers == $v)' >/dev/null 2>&1; then
+              echo "$crate $VERSION is already published on crates.io; skipping"
+              return 0
+            fi
+            echo "Publishing $crate $VERSION..."
+            cargo publish -p "$crate" --locked
+          }
+          publish_if_missing "sessiontower-core" "https://index.crates.io/se/ss/sessiontower-core"
+          # Give crates.io sparse index a brief window to reflect sessiontower-core before publishing sessiontower.
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsSL "https://index.crates.io/se/ss/sessiontower-core" 2>/dev/null | jq -e --arg v "$VERSION" 'select(.vers == $v)' >/dev/null 2>&1; then
+              break
+            fi
+            echo "Waiting for sessiontower-core $VERSION in crates.io index (attempt $attempt/6)..."
+            sleep 10
+          done
+          publish_if_missing "sessiontower" "https://index.crates.io/se/ss/sessiontower"

@@ -4,20 +4,22 @@
 ![MSRV 1.89+](https://img.shields.io/badge/MSRV-1.89%2B-orange)
 ![License MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue)
 
-One terminal list of your AI coding-agent sessions: Claude Code, Codex and Antigravity. Type to
-filter, press Enter to resume a session in its own agent and folder, or press Tab to hand it to
-another agent with the conversation attached.
+Hand off AI coding-agent conversations across Claude Code, Codex and Antigravity from one
+terminal. Press `Tab` to relay a session into another agent with its cleaned transcript attached,
+type to filter every local session, or press `Enter` to resume in the original agent and folder.
 
 sessiontower is a single binary. It needs none of Python, Node, fzf, tmux or a particular
 terminal. It reads the agents' session files and never changes them.
 
 ![sessiontower TUI demo](docs/demo.gif)
 
+*`Tab` opens the 3D wordmark relay picker over your live session list and Markdown preview; `Ctrl+R` or mouse wheel scrolls latest-first transcripts; `Ctrl+L` switches English and Korean live; `Enter` resumes.*
+
 ## Highlights
 
+- **Cross-agent relay**: Hand a session to Claude Code, Codex or Antigravity via the 3D `Tab` picker with best-effort secret masking applied to the attached transcript.
+- **Latest-first Markdown preview**: Scroll full conversations with mouse wheel hover or `Ctrl+R`, starting from the newest message with headings, checklists, aligned box-grid tables and closed code blocks rendered cleanly.
 - **Fast local index**: Warm first frame under 50 ms and idle memory under 30 MB across 1,000 sessions.
-- **Latest-first Markdown preview**: Scroll full conversations with mouse wheel hover or `Ctrl+R`, starting from the newest message with headings, checklists, tables and code blocks rendered cleanly.
-- **Cross-agent relay**: Hand a session to Claude Code, Codex or Antigravity via the `Tab` picker with best-effort secret masking applied to the attached transcript.
 - **Bilingual and accessible**: Live English and Korean switching with `Ctrl+L`, OSC 11 background detection with WCAG 4.5:1 contrast checks, `NO_COLOR`, and plain line-by-line `--screen-reader` mode.
 - **One-key launch**: Print ready-to-paste snippets for WezTerm, tmux, Zellij, kitty, Windows Terminal, zsh, bash, fish and PowerShell.
 

@@ -354,9 +354,10 @@ formats is officially documented, hence fixtures (Constitution III).
 
 ## R10. Card art
 
-- **Decision**: Original art only (Constitution VII). Two built-in styles: (a) "glyph" — an
-  extruded, slowly rotating 3D rendering of the agent's configured glyph/letter through the
-  braille z-buffer renderer; (b) "still" — a static coloured monogram for reduce-motion.
+- **Decision**: Original art only (Constitution VII). Two built-in styles: (a) "wordmark" — an
+  extruded, slowly rotating 3D rendering of each agent's short wordmark (`CLAUDE`, `CODEX`,
+  `AGY`) or a user-configured glyph override through the braille z-buffer renderer; (b) "still"
+  — a static coloured 2x2 quadrant-block monogram for reduce-motion and disabled cards.
   Users may supply their own frames file (plain text frames) or an SVG path to extrude.
 - **Rationale**: The prototype's renderer (SDF bevel extrusion, 30 fps, ~1 ms/frame) is
   reusable with any outline; only the third-party outlines/mascots must go.

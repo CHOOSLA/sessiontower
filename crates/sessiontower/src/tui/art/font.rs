@@ -254,19 +254,46 @@ const GLYPHS: &[(char, [&str; 7])] = &[
 #[cfg(test)]
 const WIDTH: usize = 5;
 
-/// The bitmap of `glyph` as rows of booleans, if the font has it.
+/// The bitmap of `glyph` (or multi-character wordmark) as rows of booleans.
 pub fn bitmap(glyph: &str) -> Option<Vec<Vec<bool>>> {
-    let mut chars = glyph.chars();
-    let c = chars.next()?.to_ascii_uppercase();
-    if chars.next().is_some() {
+    if glyph.is_empty() {
         return None;
     }
-    let (_, rows) = GLYPHS.iter().find(|(g, _)| *g == c)?;
-    Some(
-        rows.iter()
-            .map(|row| row.bytes().map(|b| b == b'#').collect())
-            .collect(),
-    )
+    let mut non_space = 0usize;
+    let mut parts: Vec<Option<&[&str; 7]>> = Vec::new();
+    for ch in glyph.chars() {
+        if ch == ' ' {
+            parts.push(None);
+            continue;
+        }
+        let upper = ch.to_ascii_uppercase();
+        let (_, rows) = GLYPHS.iter().find(|(g, _)| *g == upper)?;
+        parts.push(Some(rows));
+        non_space += 1;
+    }
+    if non_space == 0 {
+        return None;
+    }
+    let vscale = if non_space >= 4 { 2 } else { 1 };
+    let mut mask = Vec::with_capacity(7 * vscale);
+    for r in 0..7 {
+        let mut row = Vec::new();
+        for (idx, part) in parts.iter().enumerate() {
+            match part {
+                Some(rows) => {
+                    if idx > 0 && parts[idx - 1].is_some() {
+                        row.extend([false, false]);
+                    }
+                    row.extend(rows[r].bytes().map(|b| b == b'#'));
+                }
+                None => row.extend([false, false, false, false]),
+            }
+        }
+        for _ in 0..vscale {
+            mask.push(row.clone());
+        }
+    }
+    Some(mask)
 }
 
 #[cfg(test)]
@@ -282,6 +309,13 @@ mod tests {
         }
         assert!(bitmap("c").is_some());
         assert!(bitmap("한").is_none());
-        assert!(bitmap("CC").is_none());
+        let cc = bitmap("CC").expect("CC wordmark");
+        assert_eq!((cc.len(), cc[0].len()), (7, 12));
+        let agy = bitmap("AGY").expect("AGY wordmark");
+        assert_eq!((agy.len(), agy[0].len()), (7, 19));
+        let codex = bitmap("CODEX").expect("CODEX wordmark");
+        assert_eq!((codex.len(), codex[0].len()), (14, 33));
+        let claude = bitmap("CLAUDE").expect("CLAUDE wordmark");
+        assert_eq!((claude.len(), claude[0].len()), (14, 40));
     }
 }

@@ -18,6 +18,8 @@ struct Point {
 /// An extruded outline, built once per size.
 pub struct Model {
     points: Vec<Point>,
+    half_x: f32,
+    half_y: f32,
 }
 
 fn normalize(v: [f32; 3]) -> [f32; 3] {
@@ -84,10 +86,18 @@ impl Model {
             }
         }
         let scale = (gw.max(gh) as f32 / 2.0).max(1.0);
+        let half_x = (gw as f32 / 2.0) / scale;
+        let half_y = (gh as f32 / 2.0) / scale;
+        let mask_scale = (mw.max(mh) as f32 / 2.0).max(1.0);
+        let z_scale = if mw > mh {
+            (3.0 / mask_scale).min(0.65)
+        } else {
+            1.0
+        };
         let step = 1.0 / scale;
         let height = |x: i64, y: i64| {
             let d = at(&dist, x, y) / k as f32;
-            DEPTH * (0.55 + 0.45 * smooth(d / BEVEL))
+            DEPTH * z_scale * (0.55 + 0.45 * smooth(d / BEVEL))
         };
         let mut points = Vec::new();
         for y in 0..gh as i64 {
@@ -124,7 +134,11 @@ impl Model {
                 }
             }
         }
-        Model { points }
+        Model {
+            points,
+            half_x,
+            half_y,
+        }
     }
 }
 
@@ -133,9 +147,10 @@ pub type Cell = Option<(char, Rgb)>;
 
 /// Samples per pixel so that neighbouring samples land less than a dot apart.
 pub fn samples_per_pixel(mask_w: usize, mask_h: usize, cols: u16, rows: u16) -> usize {
-    let dots = f32::from(cols * 2).min(f32::from(rows * 4)) * 0.9;
-    let pixels = mask_w.max(mask_h).max(1) as f32;
-    ((dots / pixels) * 1.6).ceil().max(1.0) as usize
+    let dpp = (f32::from(cols * 2) / mask_w.max(1) as f32)
+        .min(f32::from(rows * 4) / mask_h.max(1) as f32)
+        * 0.9;
+    ((dpp * 1.6).ceil() as usize).clamp(1, 8)
 }
 
 /// Draws `model` turned by `yaw` (around the vertical axis) and `pitch`, in `cols × rows`
@@ -144,7 +159,9 @@ pub fn render(model: &Model, yaw: f32, pitch: f32, cols: u16, rows: u16, color: 
     let (w, h) = (usize::from(cols) * 2, usize::from(rows) * 4);
     let mut zbuf = vec![f32::NEG_INFINITY; w * h];
     let mut light = vec![0.0f32; w * h];
-    let s = (w.min(h) as f32) * 0.45;
+    let sx = (w as f32 * 0.46) / model.half_x.max(0.35);
+    let sy = (h as f32 * 0.45) / model.half_y.max(0.35);
+    let s = sx.min(sy);
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
     let (sy, cyaw) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();

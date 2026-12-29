@@ -63,7 +63,7 @@ Antigravity CLI); 9 integration targets.
 | IV. Instant by Budget | PASS | Index-first render + background refresh (R3); cached previews drawn without debounce (R4); theme read from state for the first frame, re-checked after it and redrawn in place (R17); `LaunchStats` records first frame, cached preview and animation frame maxima for the CI budget check |
 | V. Local Only | PASS | No network crate dependencies; CI denies `reqwest`/`hyper` via cargo-deny. Cache dir holds only data derived from agent stores. Theme and launch stats are not caches and live in the state dir (data-model). Text leaving for another agent is secret-masked (R15) |
 | VI. One Core, Many Front-Ends | PASS | TUI, screen-reader front-end, CLI, relay transcript and skill all over `sessiontower-core`; skill has no parsing |
-| VII. No Borrowed Brands | PASS | Card art = extruded configured glyph or user-supplied art; no third-party outlines in repo |
+| VII. No Borrowed Brands | PASS | Card art = extruded built-in wordmark (`CLAUDE`, `CODEX`, `AGY`), custom glyph override, or user-supplied art; no third-party outlines in repo |
 
 Post-design re-check (after data-model and contracts, revised 2026-12-09 after an independent
 review):

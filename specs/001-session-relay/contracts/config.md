@@ -25,7 +25,7 @@ ignore_esc_ms = 400
 [agents.claude]
 enabled = true                # false: the agent and its sessions are left out of discovery, the list and the pickers
 color = "#b35c00"             # checked like palette colours: below 4.5:1 → default fg + doctor warning
-glyph = "C"
+glyph = "C"                   # 1-cell badge; custom value also overrides card wordmark (CLAUDE/CODEX/AGY)
 resume = "claude --resume {id}"
 start = "claude -n {name} {prompt}"   # relay: start with the opening message
 new = "claude"                # new session, no message

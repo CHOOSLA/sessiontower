@@ -72,16 +72,22 @@ impl Art {
             }
             Source::Outline(mask) if still => monogram(buf, area, mask, fg),
             Source::Outline(mask) => {
+                let mw = mask.iter().map(Vec::len).max().unwrap_or(0);
+                let mh = mask.len();
                 let size = (area.width, area.height);
                 if self.model.as_ref().is_none_or(|(s, _)| *s != size) {
-                    let w = mask.iter().map(Vec::len).max().unwrap_or(0);
-                    let k = render::samples_per_pixel(w, mask.len(), area.width, area.height);
+                    let k = render::samples_per_pixel(mw, mh, area.width, area.height);
                     self.model = Some((size, render::Model::from_mask(mask, k)));
                 }
                 let (_, model) = self.model.as_ref().expect("model was just built");
                 let phase = std::f32::consts::TAU * t / SWING;
-                let yaw = 0.8 * phase.sin();
-                let pitch = 0.18 + 0.06 * (phase * 0.5).cos();
+                let (yaw_amp, pitch_base, pitch_amp) = if mw > mh.saturating_mul(2) {
+                    (0.44, 0.14, 0.05)
+                } else {
+                    (0.8, 0.18, 0.06)
+                };
+                let yaw = yaw_amp * phase.sin();
+                let pitch = pitch_base + pitch_amp * (phase * 0.5).cos();
                 let base = color.unwrap_or(Rgb(255, 255, 255));
                 let cells = render::render(model, yaw, pitch, area.width, area.height, base);
                 for (i, cell) in cells.into_iter().enumerate() {
@@ -133,34 +139,68 @@ fn centered(buf: &mut Buffer, area: Rect, lines: &[&str], fg: Color) {
     }
 }
 
-/// The outline as half-block pixels, as large as fits: the reduce-motion still.
+/// Quadrant block glyphs indexed by bitmask: TL(1), TR(2), BL(4), BR(8).
+const QUADRANTS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
+/// The outline as 2x2 quadrant-block pixels, fit inside `area`: the reduce-motion still.
 fn monogram(buf: &mut Buffer, area: Rect, mask: &[Vec<bool>], fg: Color) {
     let mh = mask.len();
     let mw = mask.iter().map(Vec::len).max().unwrap_or(0);
     if mw == 0 || mh == 0 {
         return;
     }
-    // Each cell is one pixel wide and two pixels tall.
-    let scale = (usize::from(area.width) / mw)
-        .min(usize::from(area.height) * 2 / mh)
-        .max(1);
-    let (w, h) = (mw * scale, mh * scale);
-    let rows = h.div_ceil(2);
-    let px = |x: usize, y: usize| {
-        y < h && x < w && mask[y / scale].get(x / scale).copied().unwrap_or(false)
+    let avail_w = usize::from(area.width) * 2;
+    let avail_h = usize::from(area.height) * 2;
+    let (pw, ph) = if mw <= avail_w && mh <= avail_h {
+        let scale = (avail_w / mw).min(avail_h / mh).max(1);
+        (mw * scale, mh * scale)
+    } else {
+        let fit_w = if avail_w.saturating_mul(mh) <= avail_h.saturating_mul(mw) {
+            avail_w
+        } else {
+            (avail_h * mw / mh).max(1)
+        };
+        let fit_h = (fit_w * mh / mw).clamp(1, avail_h);
+        (fit_w.clamp(1, avail_w), fit_h)
     };
-    let left = area.x + area.width.saturating_sub(w as u16) / 2;
+    let sample = |x: usize, y: usize| {
+        if x >= pw || y >= ph {
+            return false;
+        }
+        let sx = (x * mw) / pw;
+        let sy = (y * mh) / ph;
+        mask.get(sy)
+            .and_then(|row| row.get(sx))
+            .copied()
+            .unwrap_or(false)
+    };
+    let cols = pw.div_ceil(2).min(usize::from(area.width));
+    let rows = ph.div_ceil(2).min(usize::from(area.height));
+    let left = area.x + area.width.saturating_sub(cols as u16) / 2;
     let top = area.y + area.height.saturating_sub(rows as u16) / 2;
-    for row in 0..rows.min(usize::from(area.height)) {
-        for x in 0..w.min(usize::from(area.width)) {
-            let ch = match (px(x, row * 2), px(x, row * 2 + 1)) {
-                (true, true) => '█',
-                (true, false) => '▀',
-                (false, true) => '▄',
-                (false, false) => continue,
-            };
-            if let Some(c) = buf.cell_mut((left + x as u16, top + row as u16)) {
-                c.set_char(ch).set_fg(fg);
+    for row in 0..rows {
+        for col in 0..cols {
+            let (sx, sy) = (col * 2, row * 2);
+            let mut bits = 0usize;
+            if sample(sx, sy) {
+                bits |= 1;
+            }
+            if sample(sx + 1, sy) {
+                bits |= 2;
+            }
+            if sample(sx, sy + 1) {
+                bits |= 4;
+            }
+            if sample(sx + 1, sy + 1) {
+                bits |= 8;
+            }
+            if bits == 0 {
+                continue;
+            }
+            if let Some(c) = buf.cell_mut((left + col as u16, top + row as u16)) {
+                c.set_char(QUADRANTS[bits]).set_fg(fg);
             }
         }
     }

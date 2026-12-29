@@ -101,7 +101,7 @@ impl Picker {
                 enabled: false,
                 note: None,
                 color: agent.color,
-                art: Art::new(&agent.glyph, art(agent.id).as_deref()),
+                art: Art::new(card_label(agent), art(agent.id).as_deref()),
             })
             .collect();
         let mut picker = Picker {
@@ -546,6 +546,22 @@ fn card_style(card: &Card, theme: &Theme) -> Style {
         fg(theme.agent(card.agent, card.color))
     } else {
         muted(theme)
+    }
+}
+
+fn card_label(agent: &AgentSpec) -> &str {
+    let default_glyph = match agent.id {
+        AgentId::Claude => "C",
+        AgentId::Codex => "X",
+        AgentId::Agy => "A",
+    };
+    if agent.glyph != default_glyph {
+        return &agent.glyph;
+    }
+    match agent.id {
+        AgentId::Claude => "CLAUDE",
+        AgentId::Codex => "CODEX",
+        AgentId::Agy => "AGY",
     }
 }
 

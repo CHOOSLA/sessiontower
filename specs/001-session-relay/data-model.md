@@ -33,7 +33,7 @@ new variants with an adapter.
 | start_cmd | template | start with the relay opening message, e.g. `codex {prompt}`; `{name}` = "relay: <title>" for agents that accept a session name (Claude `-n`), with the title masked and cut to 100 characters, the same rules as the opening message (FR-018); config-overridable |
 | new_cmd | template | start a new session with no message, e.g. `codex`; config-overridable (FR-006) |
 | color | RGB | config-overridable |
-| glyph | string (1 cell) | config-overridable; also feeds the card art |
+| glyph | string (1 cell) | config-overridable; overrides the built-in card wordmark (`CLAUDE`, `CODEX`, `AGY`) when customized |
 | skill_installed | bool | optional companion skill folder present (reported by `doctor`; relay does not depend on it) |
 
 ## Session

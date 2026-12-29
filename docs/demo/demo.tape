@@ -1,11 +1,13 @@
-# Regenerate README demo from synthetic sessions:
+# Regenerate README demo from synthetic sessions with keystroke HUD overlay:
 #   cargo build --release --locked -p sessiontower
 #   cargo run -p xtask --locked -- demo
 #   vhs docs/demo/demo.tape
+#   python docs/demo/overlay_keys.py
 
-Output docs/demo.gif
+Output target/vhs-demo/raw-demo.gif
 
 Set Shell "pwsh"
+Set FontFamily "Cascadia Mono, Malgun Gothic, Yu Gothic UI, Microsoft YaHei UI, Consolas, monospace"
 Set FontSize 15
 Set Width 1200
 Set Height 720
@@ -20,51 +22,56 @@ Sleep 400ms
 Type "sessiontower"
 Enter
 Sleep 1.0s
-Tab
-Sleep 400ms
 Show
 
-# Act 1: 3D Relay Picker hero (frame 0)
-Sleep 1.3s
-Right
-Sleep 900ms
-Ctrl+L
-Sleep 1.0s
-Ctrl+L
+# Act 1: Browse sessions across agents
+Sleep 450ms
+Down
 Sleep 600ms
-Escape
+Down
+Sleep 650ms
+Up
+Sleep 550ms
+Up
 Sleep 600ms
 
-# Act 2: Latest-first Markdown scroll, session browsing and search
+# Act 2: Latest-first Markdown preview scroll (tables and 4-sided code boxes)
 Ctrl+R
-Sleep 500ms
-Up 8
-Sleep 700ms
-Down 8
-Sleep 500ms
+Sleep 550ms
+PageUp
+Sleep 850ms
+PageDown
+Sleep 650ms
 Escape
-Sleep 400ms
-
-Down
-Sleep 600ms
-Down
-Sleep 800ms
-Up
-Sleep 250ms
-Up
 Sleep 500ms
 
+# Act 3: Instant search and clear
+Set TypingSpeed 140ms
 Type "auth"
-Sleep 800ms
+Sleep 850ms
 Ctrl+U
-Sleep 500ms
+Sleep 550ms
 
-# Act 3: Seamless loop back to 3D Relay Picker
+# Act 4: Cross-AI Relay Picker + live 5-language cycling + clean loop back
 Tab
-Sleep 800ms
+Sleep 850ms
+Right
+Sleep 700ms
+Left
+Sleep 650ms
+Ctrl+L
+Sleep 650ms
+Ctrl+L
+Sleep 650ms
+Ctrl+L
+Sleep 650ms
+Ctrl+L
+Sleep 550ms
+Ctrl+L
+Sleep 550ms
+Escape
+Sleep 600ms
 
 Hide
-Escape
-Sleep 150ms
 Ctrl+C
 Sleep 200ms

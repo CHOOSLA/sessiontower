@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 468" width="540" height="468" role="img" aria-labelledby="title desc">
+  <title id="title">sessiontower</title>
+  <desc id="desc">A flat matte screenprint sticker of a signal control tower inside a midnight squircle relaying a session arc from one agent to two others.</desc>
+  <defs>
+    <!-- Organic slightly-tilted 3/4 squircle slab (shadow + front face) -->
+    <path id="slab-outer" d="M 140 94 Q 144 68 178 67 L 402 76 Q 434 78 442 112 L 462 366 Q 465 402 430 410 L 392 422 L 154 408 Q 120 405 118 370 L 122 120 Q 123 102 140 94 Z"/>
+    <path id="slab-face" d="M 136 106 Q 138 82 170 82 L 382 90 Q 412 91 416 122 L 424 370 Q 425 400 394 400 L 160 392 Q 130 390 130 360 Z"/>
+
+    <!-- Protruding silhouette pieces for unified die-cut sticker outline -->
+    <circle id="in-node" cx="74" cy="306" r="28"/>
+    <circle id="beacon-disc" cx="272" cy="62" r="21"/>
+    <path id="mast-stick" d="M 263 64 H 281 V 114 H 263 Z"/>
+    <path id="wave-l" d="M 235 42 A 42 42 0 0 0 235 82"/>
+    <path id="wave-r" d="M 309 42 A 42 42 0 0 1 309 82"/>
+    <path id="in-arc-sil" d="M 74 306 C 72 222, 120 192, 192 194"/>
+    <path id="green-arc-sil" d="M 342 184 C 384 176, 424 156, 464 132"/>
+    <path id="green-head" d="M 434 118 L 494 110 L 468 168 Z"/>
+    <path id="blue-arc-sil" d="M 342 214 C 388 224, 428 252, 466 296"/>
+    <path id="blue-head" d="M 432 302 L 490 322 L 478 262 Z"/>
+  </defs>
+
+  <!-- Layer 1: Unified warm matte cream die-cut sticker contour -->
+  <g fill="#FFF8E4" stroke="#FFF8E4" stroke-width="28" stroke-linejoin="round" stroke-linecap="round">
+    <use href="#slab-outer"/>
+    <use href="#in-node"/>
+    <use href="#in-arc-sil" fill="none" stroke-width="46"/>
+    <use href="#beacon-disc"/>
+    <use href="#mast-stick"/>
+    <use href="#wave-l" fill="none" stroke-width="34"/>
+    <use href="#wave-r" fill="none" stroke-width="34"/>
+    <use href="#green-arc-sil" fill="none" stroke-width="46"/>
+    <use href="#green-head"/>
+    <use href="#blue-arc-sil" fill="none" stroke-width="46"/>
+    <use href="#blue-head"/>
+  </g>
+
+  <!-- Layer 2: 3/4 midnight squircle body + matte slate right/bottom slab bevel -->
+  <use href="#slab-outer" fill="#1B1F26" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Right & bottom 3/4 beveled slab depth -->
+  <path d="M 398 82 Q 428 85 434 114 L 453 364 Q 456 394 426 402 L 392 414 L 154 402 Q 134 400 132 386 L 396 396 Q 424 395 422 366 L 413 119 Q 410 94 388 86 Z" fill="#4A5262"/>
+  <!-- Subtle panel vent slits on right slab bevel -->
+  <path d="M 432 336 L 444 332 M 434 352 L 446 348" stroke="#1B1F26" stroke-width="7" stroke-linecap="round"/>
+  <!-- Main flat matte midnight face -->
+  <use href="#slab-face" fill="#171B22" stroke="#1B1F26" stroke-width="6" stroke-linejoin="round"/>
+
+  <!-- Subtle architectural plinth shelf / runway line inside midnight face -->
+  <path d="M 164 364 H 390" stroke="#4A5262" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Layer 3: Incoming left handoff arc casing & amber node -->
+  <path d="M 74 306 C 72 222, 120 192, 192 194" fill="none" stroke="#1B1F26" stroke-width="34" stroke-linecap="round"/>
+  <path d="M 74 306 C 72 222, 120 192, 192 194" fill="none" stroke="#E09646" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="74" cy="306" r="28" fill="#1B1F26"/>
+  <circle cx="74" cy="306" r="19" fill="#E09646"/>
+  <circle cx="74" cy="306" r="8" fill="#FFF0D6"/>
+
+  <!-- Layer 4: Outgoing upper-right emerald relay arrow (knockout ink casing + solid head) -->
+  <path d="M 342 184 C 384 176, 424 156, 464 132" fill="none" stroke="#1B1F26" stroke-width="34" stroke-linecap="round"/>
+  <path d="M 434 118 L 494 110 L 468 168 Z" fill="#1B1F26" stroke="#1B1F26" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M 342 184 C 384 176, 424 156, 464 132" fill="none" stroke="#65C97C" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 434 118 L 494 110 L 468 168 Z" fill="#65C97C" stroke="#65C97C" stroke-width="2" stroke-linejoin="round"/>
+
+  <!-- Layer 5: Outgoing lower-right sky-blue relay arrow (knockout ink casing + solid head) -->
+  <path d="M 342 214 C 388 224, 428 252, 466 296" fill="none" stroke="#1B1F26" stroke-width="34" stroke-linecap="round"/>
+  <path d="M 432 302 L 490 322 L 478 262 Z" fill="#1B1F26" stroke="#1B1F26" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M 342 214 C 388 224, 428 252, 466 296" fill="none" stroke="#78D2FF" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 432 302 L 490 322 L 478 262 Z" fill="#78D2FF" stroke="#78D2FF" stroke-width="2" stroke-linejoin="round"/>
+
+  <!-- Layer 6: 3/4 cel-shaded Signal Control Tower -->
+  <!-- Stepped plinth base -->
+  <path d="M 206 364 L 222 336 H 302 L 310 364 Z" fill="#FFF0D6" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M 302 336 H 322 L 338 364 H 306 Z" fill="#8E95A2" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+
+  <!-- Tapered tower shaft: lit front-left warm cream plane + shadow right slate plane -->
+  <path d="M 226 336 L 244 234 H 294 L 298 336 Z" fill="#FFF0D6" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M 294 234 H 316 L 326 336 H 296 Z" fill="#8E95A2" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Crisp horizontal structural collar slots (front) -->
+  <path d="M 241 271 H 286 M 237 305 H 289" stroke="#1B1F26" stroke-width="9" stroke-linecap="round"/>
+  <!-- Angled vent slits (right shadow side) -->
+  <path d="M 303 273 L 316 270 M 305 305 L 319 302" stroke="#1B1F26" stroke-width="8" stroke-linecap="round"/>
+
+  <!-- Lower gallery deck -->
+  <path d="M 192 222 H 312 L 302 240 H 210 Z" fill="#FFF0D6" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M 312 222 H 352 L 336 240 H 302 Z" fill="#8E95A2" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+
+  <!-- Cantilevered 3/4 observation control cab -->
+  <path d="M 198 166 H 310 L 314 222 H 192 Z" fill="#1B1F26" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M 310 166 H 346 L 352 222 H 314 Z" fill="#1B1F26" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Window mullions -->
+  <path d="M 232 170 L 228 218 M 274 170 L 274 218" stroke="#4A5262" stroke-width="7" stroke-linecap="round"/>
+  <path d="M 312 166 L 314 222" stroke="#FFF0D6" stroke-width="8" stroke-linecap="round"/>
+  <!-- Flat matte radar chevron/pulse inside front observation glass -->
+  <path d="M 207 195 L 220 183 L 220 207 Z" fill="#78D2FF"/>
+  <path d="M 244 194 H 264" stroke="#78D2FF" stroke-width="10" stroke-linecap="round"/>
+  <path d="M 285 194 H 299" stroke="#E09646" stroke-width="10" stroke-linecap="round"/>
+  <!-- Crisp right-pane status dot (visible clear of outgoing arrows) -->
+  <circle cx="330" cy="195" r="5" fill="#FFF0D6"/>
+
+  <!-- Overhanging cantilever roof cap -->
+  <path d="M 180 152 H 318 L 310 168 H 196 Z" fill="#FFF0D6" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M 318 152 H 362 L 346 168 H 310 Z" fill="#8E95A2" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+
+  <!-- Upper equipment housing block -->
+  <path d="M 224 130 H 298 L 302 152 H 220 Z" fill="#FFF0D6" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M 298 130 H 322 L 328 152 H 302 Z" fill="#8E95A2" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+
+  <!-- Layer 7: Beacon mast cresting the top squircle edge -->
+  <path d="M 263 68 H 281 V 130 H 263 Z" fill="#FFF0D6" stroke="#1B1F26" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Clean concentric radar wave arcs flanking beacon -->
+  <path d="M 235 42 A 42 42 0 0 0 235 82" fill="none" stroke="#1B1F26" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 309 42 A 42 42 0 0 1 309 82" fill="none" stroke="#1B1F26" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 235 42 A 42 42 0 0 0 235 82" fill="none" stroke="#FFF8E4" stroke-width="8" stroke-linecap="round"/>
+  <path d="M 309 42 A 42 42 0 0 1 309 82" fill="none" stroke="#FFF8E4" stroke-width="8" stroke-linecap="round"/>
+  <!-- Matte amber beacon disc -->
+  <circle cx="272" cy="62" r="21" fill="#E09646" stroke="#1B1F26" stroke-width="10"/>
+  <circle cx="266" cy="56" r="6" fill="#FFF8E4"/>
+</svg>

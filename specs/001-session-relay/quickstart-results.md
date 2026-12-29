@@ -60,3 +60,32 @@ sessions (7.1 GB, 163 sessions with copies in other project folders), Codex 242,
 - Not run yet on this machine: the comparison with each agent's own picker in scenario 2; the
   TUI parts of scenarios 4, 5, 6, 8, 11, 14–20 and 22; scenarios 9, 10, 12, 13 and 23 (10 and
   the fixture part of 13 are covered by the test suite).
+
+## Windows 11 x86_64, post-Phase 10/11 verification, 2026-12-30
+
+Build: release binary from `target/release/sessiontower.exe` (with `9dd146d` and `69f449f`, 5
+shipped locales and 3D wordmark card art), copied to a temporary folder containing a space
+(`Space Dir/sessiontower.exe`) off `PATH`. All checks ran against isolated temporary
+`LOCALAPPDATA`, `APPDATA`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` directories so real user
+stores, caches and skills were untouched.
+
+| Scenario | Result |
+|----------|--------|
+| 3, 21 Budget (1,000-session / 25 MiB corpus) | Passed via `cargo run -p xtask --locked -- budget`: warm first frame `11.68 ms` (limit `50 ms`), idle RSS `17.99 MB` with Stage 2 expanded (limit `30 MB`), first preview `79.15 ms` (limit `300 ms`), cached preview `1.28 ms` (limit `30 ms`), slowest picker art frame `0.91 ms` (limit `5.0 ms`), scroll and list frames `177` total (`p50 0.51 ms`, `p95 0.87 ms`, `max 1.95 ms`, `0 > 16.67 ms`). |
+| 6 Relay (CLI, spaced path off `PATH`) | Passed: `relay <ref> --to codex --print --lang ko` quoted `Space Dir/sessiontower.exe` and included the PowerShell `&` hint; executing page 1 returned `10,630` characters (`<= 20,000`). Interactive agent start stays open (`T068`). |
+| 8 Integrations (CLI generation) | Passed `9/9` targets (`wezterm`, `tmux`, `zellij`, `kitty`, `wt`, `zsh`, `bash`, `fish`, `pwsh`) exited 0 with non-empty snippets. Live hotkey/popup checks stay open (`T083`). |
+| 12 Optional skill | Passed in isolated temp roots: `skill install` exited `0`; editing `codex/skills/sessiontower/SKILL.md` and re-running `skill install --agent codex` exited `6` without overwriting. |
+| 13 Secrets | Passed on `fixtures/secrets/claude`: `list --json` contained `[secret masked]` and SHA-256 hashes of all fixture files were unchanged before and after. |
+| 14 Language (5 locales + fallback) | Passed: `--lang de --help` matched `--lang en --help`; `ko`, `ja`, `zh` and `es` help text localized cleanly (`cargo xtask ftl-check --notes`: `en`, `es`, `ja`, `ko`, `zh` all complete, `184` messages each). Live `Ctrl+L` cycling across all 5 locales verified in `probe.rs` (`240` matrix combos) and `tui_pty.rs` (`ko -> ja` `"検索"` check). |
+| 16 Screen reader (CLI) | Passed: `--screen-reader` with piped `q` emitted zero ANSI escape bytes (`0x1b`). NVDA and VoiceOver manual runs stay open (`T083`). |
+| 18 Motion stability (10 back-to-back runs) | Resolved previous cold-run overrun: across 10 consecutive `--bench` runs opening both pickers from the copied `Space Dir/sessiontower.exe`, `first_frame_ms` ranged `17.22-24.58 ms` and `animation_frame_max_ms` ranged `0.85-1.26 ms` (run 1: `0.89 ms`, budget `5.0 ms`). |
+| 19 Single agent (missing binary) | Passed: `resume` with a nonexistent binary exited `5`. |
+| 22 Config warnings | `doctor --json` reported `config_warnings`: `ui.bogus_key: unknown key or invalid value; ignored`. Contrast-warning path is covered by `cli_doctor::a_configured_colour_below_the_contrast_ratio_is_reported` (requires a remembered or declared background). |
+| 24 Location variables | Passed: `CLAUDE_CONFIG_DIR` resolved Claude root to temp corpus; `agents.codex.root` took precedence over `CODEX_HOME`. |
+
+### Remaining manual checks before v0.1.0 tag
+
+- `T009`: macOS Antigravity store-layout spike (Windows and Linux completed).
+- `T068`: live interactive `Tab` relay into Codex, Claude Code and Antigravity (including spaced binary path off `PATH`).
+- `T083`: interactive hotkeys across all 9 terminals/shells, NVDA (Windows) and VoiceOver (macOS) walkthroughs, and clean-VM first-install stopwatch timing.
+- `T090`: full quickstart 1-24 pass on macOS (arm64/x86_64) and Linux (x86_64/arm64).

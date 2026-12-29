@@ -148,22 +148,23 @@ crates/
             ├── markdown.rs     # zero-dependency Markdown and code-block renderer with cell-exact wrap
             ├── memory.rs       # idle RSS sampling for LaunchStats (SC-005)
             ├── mod.rs          # terminal setup, post-OSC-11 mouse capture lifecycle, outcome dispatch
-            ├── osc.rs          # OSC 11 terminal background detection and LateReply filter (R17)
+            ├── osc.rs          # OSC 11 terminal background detection, VtInputGuard and LateReply filter (R17)
             ├── preview.rs      # two-stage worker preview (8-turn brief + on-demand full chat scroll)
-            ├── picker.rs       # centered rounded modal dialog, compact fallback, cross-vendor notice
+            ├── picker.rs       # centered rounded modal dialog, CJK border clearing, compact fallback, cross-vendor notice
+            ├── probe.rs        # invariant probe tests across 5 locales, 8 resolutions and 6 themes
             ├── theme.rs        # dark/light palettes, WCAG 4.5:1 checks on tinted bg, NO_COLOR
             ├── bench.rs        # hidden --bench mode: scripted keys on TestBackend, writes LaunchStats
-            └── art/            # braille z-buffer renderer (ported from handoff-rs), glyph extrusion
+            └── art/            # braille z-buffer renderer, extruded 3D wordmarks (CLAUDE, CODEX, AGY)
     ├── integrations/           # {wezterm.lua,tmux.conf,zellij.kdl,kitty.conf,wt.json,zsh.zsh,bash.sh,fish.fish,pwsh.ps1}
     ├── skills/sessiontower/SKILL.md
-    └── tests/                  # CLI contract tests (assert_cmd), screen-reader and snippet tests
-crates/sessiontower-core/locales/{en.ftl,ko.ftl}   # Fluent strings; build.rs embeds every file (research R16)
+    └── tests/                  # CLI contract tests (assert_cmd), tui_pty.rs, screen-reader and snippet tests
+crates/sessiontower-core/locales/{en.ftl,ko.ftl,ja.ftl,zh.ftl,es.ftl}   # Fluent strings; build.rs embeds every file (research R16)
 fixtures/{claude,codex,agy}/<format-version>/   # miniature store trees incl. side files (R12)
 fixtures/secrets/               # published secret sample set + secret-free sample (SC-007)
-xtask/                          # anonymize fixtures, perf corpus, budget check, ftl-check
+xtask/                          # anonymize fixtures, perf corpus, budget check, ftl-check, demo seeder
 deny.toml                       # bans network crates (Constitution V)
-README.md, CHANGELOG.md
-.github/workflows/{ci.yml,release.yml,drift.yml}
+README.md, docs/README.{ko,ja,zh-CN,es}.md, docs/logo.svg, docs/relay-hero.png, docs/demo.gif, CHANGELOG.md
+.github/workflows/{ci.yml,release.yml,publish-scoop.yml,publish-winget.yml,publish-crates.yml,drift.yml}
 .github/release-notes-template.md
 ```
 
@@ -194,8 +195,9 @@ scenario uses only what exists by then.
    line and compact fallback, new-session picker, card art with reduce motion.
    Exit: quickstart 6, 7, 13, 17, 18, 19; SC-003, SC-007.
 4. **Reach (Story 4)**: integrations (popups and shell widgets pass `--after-exit close`),
-   release pipeline, install docs; English and Korean locales with live language cycling and
-   the `.ftl` CI check; themes with tinted-background WCAG 4.5:1 checks, `NO_COLOR`,
+   release pipeline (including `publish-crates.yml`), 5-language install docs; English, Korean,
+   Japanese, Simplified Chinese and Spanish locales with live `Ctrl+L` language cycling and the
+   `.ftl` CI check; themes with tinted-background WCAG 4.5:1 checks, `NO_COLOR`,
    screen-reader front-end.
    Exit: quickstart 8, 9, 14–16, 22, 23; SC-004, SC-008, SC-009.
 5. **Skill (Story 5)**: optional skill + marker-guarded install into each agent's skill folder

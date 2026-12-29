@@ -369,7 +369,9 @@ formats is officially documented, hence fixtures (Constitution III).
 
 - **Decision**: `dist` (axodotdev, formerly cargo-dist) in GitHub Actions to build all tier-1
   targets, publish GitHub Releases with checksums, a shell/PowerShell installer and a Homebrew
-  tap; Scoop bucket and winget manifest updated from the release; `cargo install sessiontower`.
+  tap; Scoop bucket, winget manifest and crates.io (`publish-crates.yml`, idempotent sparse-index
+  check publishing `sessiontower-core` then `sessiontower`) updated from the release;
+  `cargo install sessiontower`.
 - **Rationale**: Constitution "built by CI, never by hand"; one tool covers most channels.
 - **Alternatives considered**: hand-written release workflow per channel (more to maintain);
   npm or PyPI wrappers around the binary (fast-resume ships via uv/npm; useful later for reach,
@@ -495,8 +497,9 @@ formats is officially documented, hence fixtures (Constitution III).
   localisation system and keeps translations to one file per language.
 - **CI check**: every `.ftl` file is compared with `en.ftl`. A variable English does not
   provide, a message English lacks or a too-long `relay-opening` fails the build for any
-  language. Missing messages fail it for English and Korean, which v1 promises; in other
-  languages they are shown in English and listed in the release notes (SC-008).
+  language. Missing messages fail it for the five promised complete languages (`en`, `ko`, `ja`,
+  `zh`, `es` in `xtask/src/ftl.rs`); in additional community languages they are shown in English
+  and listed in the release notes (SC-008).
 - **Alternatives considered**: gettext `.po` (needs tooling, weaker on plurals for some
   languages); plain TOML key/value (no plural or gender rules); English only (Q7 rejected).
 
@@ -618,6 +621,18 @@ formats is officially documented, hence fixtures (Constitution III).
     `Preview` focus, and overridden secondary footer items are hidden. `tui-preview-actions`
     uses live formatted `$resume` / `$relay` keys. `Picker` resolves `UNTITLED` per current
     language and skips background list/preview draws when full-screen (`!Picker::modal(area)`).
+  - **Phase 11 TUI rendering, ConPTY race fix, CJK modal safety, and 3-layer gate**:
+    - `markdown.rs` renders block-level GFM box-grid tables (`render_table_block` with
+      backtick/escape-aware cell splitting, water-filling column widths and in-cell wrapping),
+      closed 4-sided code boxes, full-width horizontal rules and 4-cell tab stops.
+    - `osc.rs` holds an RAII `VtInputGuard` that enables Windows `ENABLE_VIRTUAL_TERMINAL_INPUT`
+      before flushing `QUERY`, eliminating a ConPTY startup input-ordering race.
+    - `picker.rs` clears width-2 glyphs straddling `modal_rect.x - 1` and `modal_rect.right() - 1`
+      before `Clear` + `dialog`, preventing CJK background titles from erasing rounded modal
+      corners.
+    - `probe.rs` (5 languages x 8 resolutions x 6 themes = 240 combinations), `tests/tui_pty.rs`
+      (real PTY integration suite via `portable-pty` + `vt100`) and `xtask/src/budget.rs`
+      (60fps scroll/list frame budget check: `0 > 16.67 ms`) form the 3-layer verification gate.
   - **Rationale**: Keeps bottom-first Markdown reading, smooth hover-wheel scrolling, strict
     WCAG contrast, and real-store `< 30 MB` RSS headroom intact without breaking Constitution
     I, IV, V, or VI.

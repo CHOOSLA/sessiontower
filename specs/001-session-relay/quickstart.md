@@ -97,9 +97,10 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
     without truncation even at 100 columns, and the `"한글"` badge), preview, picker and the
     relay opening message (`relay --print`) contain no English UI text; Korean and emoji titles
     stay aligned in their columns. Press `Ctrl+L` (or click the language badge) in the TUI to
-    Korean and English live for that run without changing `config.toml`. Choose German the
+    cycle across all five shipped languages (`en`, `ko`, `ja`, `zh`, `es`) live for that run
+    without changing `config.toml`. Choose German the
     same way (or `--lang de`): everything is English. `show --transcript` page markers and the
-    footer command are identical to the English run. Remove one key from `ko.ftl`: only that
+    footer command are identical across languages. Remove one key from `ko.ftl`: only that
     string appears in English, and CI reports it. Set the language by OS: Linux `LANG`/`LC_ALL`;
     macOS the system language (System Settings › Language & Region); Windows the display
     language; or `--lang` anywhere. (FR-019, FR-020, SC-008)
@@ -120,8 +121,9 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
     session in the current folder with no opening message. (FR-006)
 18. **Reduce motion and art** — set `ui.reduce_motion = true`: the picker shows still
     monograms; with it off, `doctor --json` shows `animation_frame_max_ms` ≤ 5 after opening the
-    picker. The card art is generated from each agent's glyph; set `agents.agy.art` to a frames
-    file: that card shows it. CI checks that the art directory holds only the renderer and
+    picker. Built-in card art renders 3D extruded wordmarks (`CLAUDE`, `CODEX`, `AGY`) from the
+    original pixel font; set `agents.<id>.glyph` or `agents.agy.art` to a frames file to
+    override. CI checks that the art directory holds only the renderer and
     generated or user-supplied art. (FR-014, Constitution IV, VII)
 19. **Single agent** — with only Codex installed (`claude` and `agy` not on PATH, no Antigravity store):
     the list opens with Codex sessions and no errors; the picker shows other agents as

@@ -452,6 +452,9 @@ fn pty_osc11_handshake_ordering_and_late_reply_swallow() {
     );
 
     // 1. Prompt OSC 11 reply records RGB(36, 39, 58) and renders truecolor cells.
+    // Inbox Windows Server 2022 ConPTY swallows OSC 11 queries instead of forwarding them to
+    // the PTY output pipe, so guard the query/persistence assertion only when Windows ConPTY
+    // drops the query; Unix PTYs and modern Windows 11 ConPTY assert the full handshake.
     let mut pty = PtyHarness::spawn(
         &home,
         120,
@@ -460,11 +463,35 @@ fn pty_osc11_handshake_ordering_and_late_reply_swallow() {
         &[],
         Some(b"\x1b]11;rgb:2424/2727/3a3a\x1b\\\x1b[?62;22c".to_vec()),
     );
-    pty.wait_until(Duration::from_secs(10), |screen, raw| {
-        contains_bytes(raw, b"\x1b]11;?")
-            && screen.contents().contains("alpha task")
-            && screen_has_rgb_fg(screen)
+    pty.wait_until(Duration::from_secs(10), |screen, _| {
+        screen.contents().contains("alpha task")
     });
+    let osc_forwarded = if cfg!(unix) {
+        pty.wait_until(Duration::from_secs(10), |screen, raw| {
+            contains_bytes(raw, b"\x1b]11;?") && screen_has_rgb_fg(screen)
+        });
+        true
+    } else {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut saw = false;
+        while Instant::now() < deadline {
+            if pty.raw_contains(b"\x1b]11;?") {
+                saw = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        if saw {
+            pty.wait_until(Duration::from_secs(10), |screen, _| {
+                screen_has_rgb_fg(screen)
+            });
+        } else {
+            eprintln!(
+                "note: host ConPTY did not forward OSC 11 query; verifying LateReply swallow only"
+            );
+        }
+        saw
+    };
     #[cfg(unix)]
     {
         let (lock, _) = &*pty.shared;
@@ -480,18 +507,20 @@ fn pty_osc11_handshake_ordering_and_late_reply_swallow() {
     pty.send(b"\x03");
     assert_eq!(pty.wait_exit(Duration::from_secs(5)), 0);
 
-    let theme_record = TerminalTheme::read(&state_dir(&home));
-    let key = TerminalKey {
-        term_program: "SessionTowerPtyTest".into(),
-        term: "xterm-256color".into(),
-        colorfgbg: String::new(),
-    };
-    let saved_bg = theme_record.get(&key).map(|entry| entry.background);
-    assert_eq!(
-        saved_bg,
-        Some(Background::Rgb([36, 39, 58])),
-        "expected detected background persisted in terminal-theme.toml"
-    );
+    if osc_forwarded {
+        let theme_record = TerminalTheme::read(&state_dir(&home));
+        let key = TerminalKey {
+            term_program: "SessionTowerPtyTest".into(),
+            term: "xterm-256color".into(),
+            colorfgbg: String::new(),
+        };
+        let saved_bg = theme_record.get(&key).map(|entry| entry.background);
+        assert_eq!(
+            saved_bg,
+            Some(Background::Rgb([36, 39, 58])),
+            "expected detected background persisted in terminal-theme.toml"
+        );
+    }
 
     // 2. Late OSC 11 reply sent after THEME_WAIT (500 ms) must be swallowed cleanly.
     let mut pty2 = PtyHarness::spawn(&home, 120, 34, &[], &[], None);

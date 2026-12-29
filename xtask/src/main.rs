@@ -3,12 +3,12 @@
 mod anonymize;
 mod budget;
 mod corpus;
+mod demo;
 mod ftl;
 
 use std::process::ExitCode;
 
-const USAGE: &str =
-    "usage: cargo xtask <anonymize|corpus|budget [--live] [--target T]|ftl-check [--notes]> [options]";
+const USAGE: &str = "usage: cargo xtask <anonymize|corpus|demo|budget [--live] [--target T]|ftl-check [--notes]> [options]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -20,6 +20,7 @@ fn main() -> ExitCode {
     let result = match task.as_str() {
         "anonymize" => anonymize::run(rest),
         "corpus" => corpus::run(rest).map_err(|e| e.to_string()),
+        "demo" => demo::run(rest).map_err(|e| e.to_string()),
         "budget" => {
             let strs: Vec<&str> = rest.iter().map(String::as_str).collect();
             match strs.as_slice() {

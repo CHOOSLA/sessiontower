@@ -1,11 +1,25 @@
 # sessiontower
 
+[![CI](https://github.com/CHOOSLA/sessiontower/actions/workflows/ci.yml/badge.svg)](https://github.com/CHOOSLA/sessiontower/actions/workflows/ci.yml)
+![MSRV 1.89+](https://img.shields.io/badge/MSRV-1.89%2B-orange)
+![License MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue)
+
 One terminal list of your AI coding-agent sessions: Claude Code, Codex and Antigravity. Type to
 filter, press Enter to resume a session in its own agent and folder, or press Tab to hand it to
 another agent with the conversation attached.
 
 sessiontower is a single binary. It needs none of Python, Node, fzf, tmux or a particular
 terminal. It reads the agents' session files and never changes them.
+
+![sessiontower TUI demo](docs/demo.gif)
+
+## Highlights
+
+- **Fast local index**: Warm first frame under 50 ms and idle memory under 30 MB across 1,000 sessions.
+- **Latest-first Markdown preview**: Scroll full conversations with mouse wheel hover or `Ctrl+R`, starting from the newest message with headings, checklists, tables and code blocks rendered cleanly.
+- **Cross-agent relay**: Hand a session to Claude Code, Codex or Antigravity via the `Tab` picker with best-effort secret masking applied to the attached transcript.
+- **Bilingual and accessible**: Live English and Korean switching with `Ctrl+L`, OSC 11 background detection with WCAG 4.5:1 contrast checks, `NO_COLOR`, and plain line-by-line `--screen-reader` mode.
+- **One-key launch**: Print ready-to-paste snippets for WezTerm, tmux, Zellij, kitty, Windows Terminal, zsh, bash, fish and PowerShell.
 
 ## Install
 
@@ -31,14 +45,28 @@ and how many it could read.
 sessiontower                    # the list
 sessiontower list --json        # sessions newest first, for scripts and other agents
 sessiontower search login bug   # same matching as the list filter
-sessiontower show claude:1f3a   # preview; --transcript for the whole conversation
+sessiontower show claude:1f3a --brief   # preview; --transcript for the whole conversation
 sessiontower resume claude:1f3a
 sessiontower relay claude:1f3a --to codex
 ```
 
-In the list, Enter resumes, Tab opens the agent picker to relay, Ctrl+O starts a new session in
-the current folder, Ctrl+D switches between all folders and this folder, and `dir:<text>` in the
-filter matches folders. All keys are in [keys.md](specs/001-session-relay/contracts/keys.md).
+### TUI shortcuts
+
+| Key / Mouse | Action |
+|-------------|--------|
+| `Enter` | Resume the selected session in its own agent and folder |
+| `Tab` | Open the agent picker to relay the session to another agent |
+| `Wheel` / `Ctrl+R` | Scroll the Markdown chat preview starting from the latest message |
+| `Ctrl+O` | Start a new session in the current folder |
+| `Ctrl+A` | Cycle agent filter tabs (All, Claude, Codex, Antigravity) |
+| `Ctrl+D` | Toggle between all folders and the current folder |
+| `Ctrl+L` | Switch interface language live (English / Korean) |
+| `Ctrl+U` | Clear the search filter |
+| `Ctrl+/` | Toggle the preview pane |
+| `Esc` | Leave preview scroll, close picker, or quit |
+
+Use `dir:<text>` or `agent:<prefix>` inside the filter to narrow by folder or agent. All keys
+and mouse actions are specified in [keys.md](specs/001-session-relay/contracts/keys.md).
 
 ## Key bindings
 
@@ -108,6 +136,23 @@ Everything works without a config file. To change something, create `config.toml
 `~/.config/sessiontower/` (macOS also accepts `~/Library/Application Support/sessiontower/`,
 Windows uses `%APPDATA%\sessiontower\`), or point `SESSIONTOWER_CONFIG` at a file. Every key is
 listed in [config.md](specs/001-session-relay/contracts/config.md).
+
+## Verification and demo
+
+```sh
+cargo test --workspace --locked          # unit, snapshot (insta) and PTY E2E tests
+cargo xtask budget                       # release performance and 60fps frame-drop check
+cargo xtask budget --live                # watch the 1,000-session / 25 MiB benchmark live
+```
+
+To regenerate [docs/demo.gif](docs/demo.gif) from synthetic sessions with
+[VHS](https://github.com/charmbracelet/vhs):
+
+```sh
+cargo build --release --locked -p sessiontower
+cargo run -p xtask --locked -- demo
+vhs docs/demo/demo.tape
+```
 
 ## License
 

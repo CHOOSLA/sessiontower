@@ -7,7 +7,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, BorderType, Paragraph},
+    widgets::{Block, BorderType, Clear, Paragraph},
 };
 use sessiontower_core::{
     config::{Action, KeyMap, KeySpec},
@@ -67,6 +67,10 @@ pub(super) struct Picker {
     opened: Instant,
     /// Slowest art frame drawn so far (data-model `LaunchStats.animation_frame_max_ms`).
     pub frame_max_ms: Option<f64>,
+    /// Last rendered modal bounds (for outside-click dismissal).
+    pub modal_rect: Option<Rect>,
+    /// Last rendered card rectangles mapped to card index (for click selection).
+    pub card_rects: Vec<(Rect, usize)>,
 }
 
 impl Picker {
@@ -107,6 +111,8 @@ impl Picker {
             checking: true,
             opened: now,
             frame_max_ms: None,
+            modal_rect: None,
+            card_rects: Vec::new(),
         };
         match installed {
             Some(installed) => picker.set_installed(agents, installed, lang),
@@ -150,6 +156,28 @@ impl Picker {
         }
     }
 
+    pub fn refresh_language(&mut self, lang: &I18n) {
+        if self.checking {
+            for card in &mut self.cards {
+                card.note = Some(lang.t("picker-checking-card"));
+            }
+            return;
+        }
+        let source = match &self.mode {
+            Mode::Relay { source, .. } => Some(*source),
+            Mode::New { .. } => None,
+        };
+        for card in &mut self.cards {
+            card.note = if !card.enabled {
+                Some(lang.t("picker-not-installed"))
+            } else if source == Some(card.agent) {
+                Some(lang.t("picker-same-agent"))
+            } else {
+                None
+            };
+        }
+    }
+
     pub fn key(&mut self, key: KeyEvent, keys: &KeyMap, spec: Option<&KeySpec>) -> Picked {
         let (code, mods) = (key.code, key.modifiers);
         if code == KeyCode::Char('c') && mods == KeyModifiers::CONTROL {
@@ -175,11 +203,17 @@ impl Picker {
             };
         }
         let n = self.cards.len().max(1);
-        match code {
-            KeyCode::Right | KeyCode::Tab | KeyCode::Down => {
+        match (code, mods) {
+            (KeyCode::Right | KeyCode::Tab | KeyCode::Down, m) if m.is_empty() => {
                 self.highlighted = (self.highlighted + 1) % n;
             }
-            KeyCode::Left | KeyCode::BackTab | KeyCode::Up => {
+            (KeyCode::Left | KeyCode::Up, m) if m.is_empty() => {
+                self.highlighted = (self.highlighted + n - 1) % n;
+            }
+            (KeyCode::BackTab, m) if (m - KeyModifiers::SHIFT).is_empty() => {
+                self.highlighted = (self.highlighted + n - 1) % n;
+            }
+            (KeyCode::Tab, m) if m == KeyModifiers::SHIFT => {
                 self.highlighted = (self.highlighted + n - 1) % n;
             }
             _ => return Picked::Stay(false),
@@ -189,10 +223,14 @@ impl Picker {
 
     fn title(&self, lang: &I18n) -> String {
         match &self.mode {
-            Mode::Relay { title, .. } => lang.t_args(
-                "picker-relay-title",
-                &[("title", terminal_line(title).into_owned().into())],
-            ),
+            Mode::Relay { title, .. } => {
+                let shown = if title == sessiontower_core::model::UNTITLED {
+                    lang.t("untitled")
+                } else {
+                    terminal_line(title).into_owned()
+                };
+                lang.t_args("picker-relay-title", &[("title", shown.into())])
+            }
             Mode::New { cwd } => lang.t_args("picker-new-title", &[("folder", folder(cwd).into())]),
         }
     }
@@ -227,6 +265,10 @@ impl Picker {
         area.width < MIN_COLS || area.height < MIN_ROWS
     }
 
+    pub fn modal(area: Rect) -> bool {
+        area.width >= 92 && area.height >= 27
+    }
+
     pub fn render(
         &mut self,
         frame: &mut Frame,
@@ -236,37 +278,116 @@ impl Picker {
         still: bool,
         now: Instant,
     ) {
+        self.modal_rect = None;
+        self.card_rects.clear();
         if area.is_empty() {
             return;
         }
-        let width = usize::from(area.width);
-        let line = |text: &str| Line::raw(truncate(text, width));
-        let bottom = area.y + area.height - 1;
-        frame.render_widget(
-            Paragraph::new(line(&self.title(lang)).bold()),
-            Rect::new(area.x, area.y, area.width, 1),
-        );
-        let help = lang.t_args("picker-help", &[("last", self.cards.len().max(1).into())]);
-        if area.height >= 3 {
-            frame.render_widget(
-                Paragraph::new(line(&self.notice(lang))),
-                Rect::new(area.x, bottom - 1, area.width, 1),
-            );
-        }
-        if area.height >= 2 {
-            frame.render_widget(
-                Paragraph::new(line(&help).dim()),
-                Rect::new(area.x, bottom, area.width, 1),
-            );
-        }
         if Self::compact(area) {
+            self.modal_rect = Some(area);
+            frame.render_widget(Clear, area);
+            let width = usize::from(area.width);
+            let line = |text: &str| Line::raw(truncate(text, width));
+            let bottom = area.y + area.height - 1;
+            frame.render_widget(
+                Paragraph::new(line(&self.title(lang)).bold()),
+                Rect::new(area.x, area.y, area.width, 1),
+            );
+            let help = lang.t_args("picker-help", &[("last", self.cards.len().max(1).into())]);
+            if area.height >= 3 {
+                frame.render_widget(
+                    Paragraph::new(line(&self.notice(lang))),
+                    Rect::new(area.x, bottom - 1, area.width, 1),
+                );
+            }
+            if area.height >= 2 {
+                frame.render_widget(
+                    Paragraph::new(line(&help).dim()),
+                    Rect::new(area.x, bottom, area.width, 1),
+                );
+            }
             self.render_compact(frame, area, theme);
-        } else {
-            self.render_cards(frame, area, theme, still, now);
+            return;
         }
+
+        let help = lang.t_args("picker-help", &[("last", self.cards.len().max(1).into())]);
+        let modal_mode = Self::modal(area);
+        let inner = if modal_mode {
+            let modal_w = area.width.min(102);
+            let modal_h = area.height.min(26);
+            let modal_rect = Rect::new(
+                area.x + (area.width - modal_w) / 2,
+                area.y + (area.height - modal_h) / 2,
+                modal_w,
+                modal_h,
+            );
+            self.modal_rect = Some(modal_rect);
+            frame.render_widget(Clear, modal_rect);
+            let outer_border = if theme.has_color() {
+                theme.accent_style()
+            } else {
+                Style::new().add_modifier(Modifier::BOLD)
+            };
+            let title_text = truncate(&self.title(lang), usize::from(modal_w.saturating_sub(4)));
+            let help_text = truncate(&help, usize::from(modal_w.saturating_sub(4)));
+            let dialog = Block::bordered()
+                .border_type(BorderType::Rounded)
+                .border_style(outer_border)
+                .title_top(Line::raw(format!(" {title_text} ")).fg(Color::Reset).bold())
+                .title_bottom(
+                    Line::from(Span::styled(format!(" {help_text} "), theme.muted_style()))
+                        .centered(),
+                );
+            let inside = dialog.inner(modal_rect);
+            frame.render_widget(dialog, modal_rect);
+            inside
+        } else {
+            self.modal_rect = Some(area);
+            frame.render_widget(Clear, area);
+            let w = usize::from(area.width);
+            let bottom = area.y + area.height - 1;
+            frame.render_widget(
+                Paragraph::new(Line::raw(truncate(&self.title(lang), w)).bold()),
+                Rect::new(area.x, area.y, area.width, 1),
+            );
+            if area.height >= 2 {
+                frame.render_widget(
+                    Paragraph::new(Line::from(Span::styled(
+                        truncate(&help, w),
+                        theme.muted_style(),
+                    ))),
+                    Rect::new(area.x, bottom, area.width, 1),
+                );
+            }
+            area
+        };
+
+        if inner.is_empty() {
+            return;
+        }
+        let notice_y = if modal_mode {
+            inner.y + inner.height.saturating_sub(1)
+        } else {
+            inner.y + inner.height.saturating_sub(2)
+        };
+        if inner.height >= 3 {
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate(&self.notice(lang), usize::from(inner.width)),
+                    theme.muted_style(),
+                ))),
+                Rect::new(inner.x, notice_y, inner.width, 1),
+            );
+        }
+        let cards_top = if modal_mode { inner.y + 1 } else { inner.y + 2 };
+        let cards_bottom =
+            notice_y.saturating_sub(usize::from(modal_mode && inner.height >= 12) as u16);
+        let cards_h = cards_bottom.saturating_sub(cards_top);
+        let cards_area = Rect::new(inner.x, cards_top, inner.width, cards_h);
+        self.render_cards(frame, cards_area, lang, theme, still, now);
     }
 
-    fn render_compact(&self, frame: &mut Frame, area: Rect, theme: &Theme) {
+    fn render_compact(&mut self, frame: &mut Frame, area: Rect, theme: &Theme) {
         let rows = area.height.saturating_sub(3);
         for (i, card) in self.cards.iter().enumerate().take(usize::from(rows)) {
             let marker = if i == self.highlighted { "›" } else { " " };
@@ -287,10 +408,9 @@ impl Picker {
             if i == self.highlighted {
                 line = line.add_modifier(Modifier::REVERSED);
             }
-            frame.render_widget(
-                Paragraph::new(line),
-                Rect::new(area.x, area.y + 1 + i as u16, area.width, 1),
-            );
+            let rect = Rect::new(area.x, area.y + 1 + i as u16, area.width, 1);
+            self.card_rects.push((rect, i));
+            frame.render_widget(Paragraph::new(line), rect);
         }
     }
 
@@ -298,23 +418,29 @@ impl Picker {
         &mut self,
         frame: &mut Frame,
         area: Rect,
+        lang: &I18n,
         theme: &Theme,
         still: bool,
         now: Instant,
     ) {
         let n = self.cards.len() as u16;
-        if n == 0 {
+        if n == 0 || area.is_empty() {
             return;
         }
         let gap = 2;
-        let top = area.y + 2;
-        let height = area.height.saturating_sub(5);
+        let top = area.y;
+        let height = area.height;
         let card_w = (area.width.saturating_sub(gap * (n - 1))) / n;
+        let default_action = match &self.mode {
+            Mode::Relay { .. } => lang.t("picker-card-relay"),
+            Mode::New { .. } => lang.t("picker-card-new"),
+        };
         let t = now.saturating_duration_since(self.opened).as_secs_f32();
         let started = Instant::now();
         for (i, card) in self.cards.iter_mut().enumerate() {
             let x = area.x + i as u16 * (card_w + gap);
             let rect = Rect::new(x, top, card_w, height);
+            self.card_rects.push((rect, i));
             let highlighted = i == self.highlighted;
             let border = if highlighted {
                 card_style(card, theme).add_modifier(Modifier::BOLD)
@@ -322,16 +448,19 @@ impl Picker {
                 muted(theme)
             };
             let number = format!(" {} ", i + 1);
-            let title = Line::from(vec![
-                if highlighted {
-                    Span::styled(number, Style::new().add_modifier(Modifier::REVERSED))
+            let name_style = if highlighted && theme.pill_bg().is_some() {
+                let accent = if card.enabled {
+                    theme.agent(card.agent, card.color)
                 } else {
-                    Span::raw(number)
-                },
-                Span::styled(
-                    format!(" {} ", card.name),
-                    card_style(card, theme).add_modifier(Modifier::BOLD),
-                ),
+                    theme.muted()
+                };
+                theme.style_on_pill(accent).add_modifier(Modifier::BOLD)
+            } else {
+                card_style(card, theme).add_modifier(Modifier::BOLD)
+            };
+            let title = Line::from(vec![
+                Span::styled(number, theme.keycap_style(highlighted && card.enabled)),
+                Span::styled(format!(" {} ", card.name), name_style),
             ]);
             let mut block = Block::bordered()
                 .border_type(if highlighted {
@@ -341,11 +470,26 @@ impl Picker {
                 })
                 .border_style(border)
                 .title(title);
-            if let Some(note) = &card.note {
-                block = block.title_bottom(Line::raw(format!(
-                    " {} ",
-                    truncate(note, usize::from(card_w.saturating_sub(4)))
-                )));
+            let bottom_label = card
+                .note
+                .as_deref()
+                .or_else(|| card.enabled.then_some(default_action.as_str()));
+            if let Some(note) = bottom_label {
+                let note_style = if card.enabled && highlighted {
+                    card_style(card, theme).add_modifier(Modifier::BOLD)
+                } else {
+                    muted(theme)
+                };
+                block = block.title_bottom(
+                    Line::from(Span::styled(
+                        format!(
+                            " {} ",
+                            truncate(note, usize::from(card_w.saturating_sub(4)))
+                        ),
+                        note_style,
+                    ))
+                    .centered(),
+                );
             }
             let inner = block.inner(rect);
             frame.render_widget(block, rect);

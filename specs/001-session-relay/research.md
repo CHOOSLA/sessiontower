@@ -555,6 +555,72 @@ formats is officially documented, hence fixtures (Constitution III).
   on both backgrounds (only a narrow mid-luminance band reaches 4.5:1 on both white and black,
   too few distinguishable colours).
 
+## R18. Two-stage bottom-first Markdown preview, mouse capture lifecycle, and focus model
+
+- **Decision**:
+  - **Stage 2 window in core (`sessiontower-core/src/window.rs`)**: Stage 1 renders the cached
+    8-turn backward brief immediately (preserving R4's 30 ms cached and 300 ms first-view
+    budgets), anchored bottom-first (`scroll_from_bottom = 0`) so the newest message appears
+    right away. Truncation notices use `truncated_older: bool` from the reader (never inferred
+    from `user_turns`) and print the full unambiguous `<agent>:<full-id>` reference wrapped to
+    the pane width. Scrolling upward or entering `Preview` focus triggers Stage 2 via
+    `sessiontower_core::window::read_window` (keeping Constitution VI intact and keeping
+    `window.rs` outside `build.rs`'s `BRIEF` fingerprint closure). Limits are
+    `MAX_WINDOW_TURNS = 300`, `MAX_WINDOW_BYTES = 192 * 1024`, `MAX_WINDOW_TURN_CHARS = 8_000`,
+    and `MAX_WINDOW_TURN_BYTES = 20 * 1024` (char-boundary floor), so 8 long Korean/CJK turns
+    (`160 KiB`) always fit inside the window. `preview.rs` keeps a single tracked worker
+    (`Option<(BriefKey, Job)>`) cancelled/dropped on switch or `clear()`, checks `job_key` on
+    `Disconnected`, keeps `content_key` without `title` for scroll preservation, sets
+    `want_window` if scroll/focus happens during `Body::Waiting`, caps pre-Stage-2 buffered
+    wheel scroll at `last_max_scroll + 15` (at most 5 wheel notches), marks Stage 1 complete
+    via `stage1_is_complete` when `!truncated_older` and every non-tool turn is shorter than
+    `TURN_LIMIT`, anchors Stage 1 to Stage 2 expansion to the bottom visible line via
+    `LineAnchor` (`turns_from_end`, `line_in_turn`, `extra_up`) so expanding older turns above
+    the viewport never catapults the view upward, keeps `BorderType::Rounded` on the preview
+    frame (using accented bold border colour for focus so the border never merges with a thick
+    scrollbar thumb), draws a capped `"▐"` border scrollbar (`draw_border_scrollbar` in
+    `list.rs`), and tracks `last_viewport_height` for `page_step()`.
+  - **Static UUID replay scan (`brief.rs`)**: Compiling a dynamic 400-UUID alternation regex
+    exceeds `regex-syntax`'s literal limit (250) and disables prefilters, costing 2 to 5 MB
+    heap and 150 to 350 ms per scan. `prefix_replays` uses a static
+    `OnceLock<regex::bytes::Regex>` matching `r#""uuid"\s*:\s*""#` and scans the quoted string
+    bytes directly (`saw_backslash` or `keys.contains(val)`).
+  - **Zero-dependency linear-time Markdown (`markdown.rs`) and list highlighting (`list.rs`)**:
+    Single-pass renderer for headings, bold, Unicode-safe italic (`disallow_preceding_ws` for
+    `*2 * 3*`), strike, inline code, links (no `[`, `]`, `\n` in label; one-level balanced
+    parentheses in URL), blockquotes, lists and checkboxes, tables, horizontal rules, and
+    fenced code blocks with merged equal-style `Span`s (preventing `RenderedCache` bloat) and
+    linear-time unclosed delimiter handling (`no_close_*` flags, advancing by `ticks` on
+    unclosed backticks). `wrap_line`, `find_last_space_split`, and `tail_fit` iterate over
+    grapheme clusters (`UnicodeSegmentation::graphemes(true)`). `highlight_terms` uses
+    `partition_point` over `(l_start, l_end, orig_start, orig_end)`. Sticky speaker headers
+    use `enum LineKind` so blank spacer lines never duplicate headings and 1-line `Role::Tool`
+    rows are never overwritten.
+  - **WCAG 4.5:1 contrast across surfaces (`theme.rs`, `list.rs`, `markdown.rs`, `picker.rs`)**:
+    Drop `Modifier::DIM` on explicit `Color::Rgb` styles; check code-fence language labels with
+    `muted_style()`, inline code / lang badge / highlighted picker card titles with
+    `style_on_pill()`, `44..49`-col age text with `on_surface()`, active tab pill with
+    `checked_on`, and `keycap_style(true/false)` against explicit backgrounds (never pairing
+    `Color::Reset` with `pill_bg`).
+  - **Mouse capture lifecycle (`tui/mod.rs`, `app.rs`, `osc.rs`)**: `EnableMouseCapture` runs
+    **after** `osc::query(THEME_WAIT)` completes so `?1003h` motion bytes and Windows ConPTY
+    VT input toggling cannot interfere with OSC 11 theme detection. On drop,
+    `DisableMouseCapture` runs **before** `disable_raw_mode()`. `osc.rs` expires `LateReply`
+    after 5 s or 64 swallowed keys and never swallows `Ctrl+C`. Passive `Moved`/`Drag`/`Up`
+    events return early without resetting `last_input`, and `bench.rs` waits for
+    `!preview.busy()` before sampling `rss_idle_mb` so SC-005 includes live Stage 2 memory.
+  - **Precedence, canonical keys, and focus (`config.rs`, `app.rs`, `list.rs`, `picker.rs`)**:
+    `shift-tab` and `backtab` canonicalize to `{ code: "backtab", shift: false }`. Fixed keys
+    (`esc`, `ctrl-c`, unmodified nav/backspace) and duplicate `[keys]` bindings are rejected
+    with `doctor` warnings. Configured `[keys]` win over secondary shortcuts (`Ctrl+R`,
+    `Ctrl+L`, `Ctrl+A`, `Ctrl+N/P/J/K/W`, `Ctrl+/`, `Alt+Left/Right`) in both `List` and
+    `Preview` focus, and overridden secondary footer items are hidden. `tui-preview-actions`
+    uses live formatted `$resume` / `$relay` keys. `Picker` resolves `UNTITLED` per current
+    language and skips background list/preview draws when full-screen (`!Picker::modal(area)`).
+  - **Rationale**: Keeps bottom-first Markdown reading, smooth hover-wheel scrolling, strict
+    WCAG contrast, and real-store `< 30 MB` RSS headroom intact without breaking Constitution
+    I, IV, V, or VI.
+
 ## Comparable projects surveyed
 
 - Browse/resume across agents: angristan/fast-resume (Rust/ratatui, tantivy index, 14 agents

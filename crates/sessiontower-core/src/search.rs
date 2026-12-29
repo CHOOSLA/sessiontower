@@ -1,7 +1,7 @@
 //! Query parsing and matching (FR-003, research R13). Implemented in US1.
 //! Shared folder and query matching for the list, search command and TUI.
 
-use crate::model::{ListScope, Session};
+use crate::model::{AgentId, ListScope, Session};
 use nucleo_matcher::{
     Config, Matcher, Utf32Str,
     pattern::{Atom, AtomKind, CaseMatching, Normalization},
@@ -12,21 +12,51 @@ use std::path::{Component, Path, PathBuf};
 pub struct Query {
     words: Vec<String>,
     folders: Vec<String>,
+    agents: Vec<String>,
 }
 
 impl Query {
     pub fn parse(text: &str) -> Self {
         let mut query = Self::default();
         for word in text.split_whitespace() {
-            if let Some(folder) = word.strip_prefix("dir:") {
+            if let Some(folder) = word
+                .get(..4)
+                .filter(|prefix| prefix.eq_ignore_ascii_case("dir:"))
+                .map(|_| &word[4..])
+            {
                 if !folder.is_empty() {
                     query.folders.push(folder_text(folder));
+                }
+            } else if let Some(agent) = word
+                .get(..6)
+                .filter(|prefix| prefix.eq_ignore_ascii_case("agent:"))
+                .map(|_| &word[6..])
+            {
+                if !agent.is_empty() {
+                    query.agents.push(agent.to_lowercase());
                 }
             } else {
                 query.words.push(word.to_lowercase());
             }
         }
         query
+    }
+
+    /// Lowercased free-text search terms (excludes `dir:` and `agent:` prefixes).
+    pub fn terms(&self) -> &[String] {
+        &self.words
+    }
+
+    /// Whether `agent` matches every `agent:` filter token in the query.
+    pub fn matches_agent(&self, agent: AgentId) -> bool {
+        if self.agents.is_empty() {
+            return true;
+        }
+        let short = agent.as_str();
+        let display = agent.display_name().to_lowercase();
+        self.agents
+            .iter()
+            .all(|token| short.starts_with(token) || display.starts_with(token))
     }
 
     /// Start a displayed excerpt near the first hit when the line is wider than the row.
@@ -152,7 +182,7 @@ pub fn search<'a>(
     for (index, session) in sessions
         .iter()
         .enumerate()
-        .filter(|(_, session)| in_scope(session, scope))
+        .filter(|(_, session)| in_scope(session, scope) && query.matches_agent(session.agent))
     {
         let cwd = session
             .cwd

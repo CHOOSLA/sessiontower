@@ -22,13 +22,15 @@ fn crate_dir() -> PathBuf {
 fn locales() {
     let dir = crate_dir().join("locales");
     // Absolute, like the paths `locales.rs` includes: after a move the old path is gone, so the
-    // script runs again and writes the new ones.
+    // script runs again and writes the new ones. Watch every `.ftl` file too because in-place
+    // edits do not always bump the parent directory's mtime.
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut langs: Vec<(String, String)> = fs::read_dir(&dir)
         .expect("locales/ is part of the crate")
         .map(|entry| entry.expect("readable locales/").path())
         .filter(|path| path.extension().is_some_and(|x| x == "ftl"))
         .map(|path| {
+            println!("cargo:rerun-if-changed={}", path.display());
             let lang = path.file_stem().unwrap().to_string_lossy().into_owned();
             // Languages are chosen by primary tag (i18n::choose_language), so `pt-BR.ftl`
             // could never be picked.
@@ -74,6 +76,8 @@ const CLOSURES: [(&str, &[&str]); 2] = [("parser", &["adapters", "index"]), ("br
 fn fingerprints() {
     let src = crate_dir().join("src");
     println!("cargo:rerun-if-changed={}", src.display());
+    println!("cargo:rerun-if-changed={}", src.join("lib.rs").display());
+    emit_rerun_for_tree(&src);
     println!("cargo:rerun-if-env-changed=SESSIONTOWER_CORE_CLOSURE");
     let modules = modules(&src);
     let lib = fs::read(src.join("lib.rs")).expect("readable src/lib.rs");
@@ -188,6 +192,18 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
             collect(&path, out);
         } else if path.extension().is_some_and(|x| x == "rs") {
             out.push(path);
+        }
+    }
+}
+
+fn emit_rerun_for_tree(dir: &Path) {
+    for entry in fs::read_dir(dir).expect("readable src/") {
+        let path = entry.expect("readable src/").path();
+        if path.is_dir() {
+            println!("cargo:rerun-if-changed={}", path.display());
+            emit_rerun_for_tree(&path);
+        } else if path.extension().is_some_and(|x| x == "rs") {
+            println!("cargo:rerun-if-changed={}", path.display());
         }
     }
 }

@@ -9,9 +9,11 @@ people, in the interface language.
 Global options: `--screen-reader` (plain line-by-line front-end instead of the TUI, research
 R17), `--lang <tag>` (overrides `ui.language` for this run), `--after-exit shell|close`
 (overrides `launch.after_exit` for this run; popup and shell-widget integrations pass
-`close`). JSON data and keys are never translated; human output follows the interface
-language, `--help` included (clap's own usage-error sentences stay English). TUI keys:
-[keys.md](keys.md).
+`close`). Live language cycling in the TUI (`Ctrl+L` or clicking the language badge) applies
+for the rest of that run, including any relay opening message launched from it, without
+modifying `config.toml`. JSON data and keys are never translated; human output follows the
+interface language, `--help` included (clap's own usage-error sentences stay English). TUI
+keys and mouse rules: [keys.md](keys.md).
 
 Secret masking (FR-018, research R15) applies to every output another program or agent can
 read: `list`, `search` and `show` in every form (`--json`, `--brief`, `--transcript`; titles,
@@ -24,8 +26,8 @@ across agents.
 |---------|---------|------------|
 | `sessiontower` | Open the TUI (list → preview → resume / relay / new) | see below; 9 no agents found; 11 standard input or output is not a terminal (use `--screen-reader` or a command) |
 | `sessiontower list [--agent A]... [--limit N] [--cwd PATH] [--json]` | Sessions newest first; all of them unless `--limit` | 0 |
-| `sessiontower search <query> [--agent A]... [--limit N] [--json]` | Same matching as the TUI filter (FR-003, research R13) | 0; 1 no match |
-| `sessiontower show <ref> --brief [--last N] [--json]` | Preview brief (same as the TUI pane) | 0; 3 ref not found; 4 ambiguous |
+| `sessiontower search <query> [--agent A]... [--limit N] [--json]` | Same matching as the TUI filter, including case-insensitive `dir:<text>` and `agent:<prefix>` tokens (FR-003, FR-017, research R13) | 0; 1 no match |
+| `sessiontower show <ref> --brief [--last N] [--json]` | Preview brief (requires one of `--brief`, `--transcript`, or `--json`; bare `show` exits 2) | 0; 2 missing flag; 3 ref not found; 4 ambiguous |
 | `sessiontower show <ref> --transcript [--page N]` | Cleaned transcript page (FR-016), ≤ 20,000 chars, footer `page i/n` + next command; used by relay | 0; 3/4; 7 page out of range |
 | `sessiontower show <ref> --json` | Whole cleaned transcript as JSON (unpaged) | 0; 3/4 |
 | `sessiontower resume <ref> [--print]` | Resume in original agent/folder; `--print` shows the command only | see below; 5 the session's agent is not installed; 8 refused: diverged copies of the session (research R5) |

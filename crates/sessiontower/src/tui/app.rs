@@ -5,14 +5,18 @@ use super::{
     theme::{self, Theme},
 };
 use crate::cmd::{Context, refresh_index};
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui::{Terminal, backend::Backend};
+use crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+    MouseEventKind,
+};
+use ratatui::{Terminal, backend::Backend, layout::Rect};
 use sessiontower_core::{
     config::{Action, KeySpec, agent_installed},
+    i18n::I18n,
     index::{Refresh, Warm},
     launch::{program_available, program_of},
     model::{AgentId, AgentSpec, ListScope, Session},
-    search::{Query, search},
+    search::{Query, in_scope, search},
     state::{LaunchStats, now_ms},
 };
 use std::{
@@ -67,9 +71,51 @@ enum Update {
     Done(Refresh, f64, bool),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Focus {
+    List,
+    Preview,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct LayoutRects {
+    pub search_box: Option<Rect>,
+    pub list_panel: Option<Rect>,
+    pub list_rows: Rect,
+    pub row_hits: Vec<(u16, usize)>,
+    pub preview: Option<Rect>,
+    pub agent_tabs: Vec<(Rect, Option<AgentId>)>,
+    pub scope_pill: Option<Rect>,
+    pub lang_pill: Option<Rect>,
+}
+
+impl LayoutRects {
+    pub fn clear(&mut self) {
+        self.search_box = None;
+        self.list_panel = None;
+        self.list_rows = Rect::default();
+        self.row_hits.clear();
+        self.preview = None;
+        self.agent_tabs.clear();
+        self.scope_pill = None;
+        self.lang_pill = None;
+    }
+}
+
+fn contains(rect: Rect, col: u16, row: u16) -> bool {
+    col >= rect.x
+        && col < rect.x.saturating_add(rect.width)
+        && row >= rect.y
+        && row < rect.y.saturating_add(rect.height)
+}
+
 pub(super) struct App<'a> {
     pub ctx: &'a Context,
+    pub lang: I18n,
+    pub focus: Focus,
+    pub layout_rects: LayoutRects,
     pub scope: ListScope,
+    pub agent_filter: Option<AgentId>,
     pub filter: String,
     pub query: Query,
     pub sessions: Vec<Session>,
@@ -106,7 +152,11 @@ impl<'a> App<'a> {
         let current_dir = std::env::current_dir().unwrap_or_else(|_| ctx.env.home.clone());
         let mut app = Self {
             ctx,
+            lang: I18n::new(ctx.lang.lang()),
+            focus: Focus::List,
+            layout_rects: LayoutRects::default(),
             scope: ListScope::All,
+            agent_filter: None,
             filter: String::new(),
             query: Query::default(),
             sessions,
@@ -222,11 +272,7 @@ impl<'a> App<'a> {
             picker::Mode::Relay {
                 reference: session.reference(),
                 source: session.agent,
-                title: if session.title == sessiontower_core::model::UNTITLED {
-                    self.ctx.lang.t("untitled")
-                } else {
-                    session.title.clone()
-                },
+                title: session.title.clone(),
             }
         } else {
             picker::Mode::New {
@@ -243,7 +289,7 @@ impl<'a> App<'a> {
             &art,
             mode,
             installed.as_ref().map(|f| f as &dyn Fn(&AgentSpec) -> bool),
-            &ctx.lang,
+            &self.lang,
             now,
         ));
         true
@@ -264,9 +310,17 @@ impl<'a> App<'a> {
         let ctx = self.ctx;
         let installed = installed(self.availability.clone().unwrap_or_default(), relay);
         if let Some(picker) = self.picker.as_mut() {
-            picker.set_installed(&ctx.agents, &installed, &ctx.lang);
+            picker.set_installed(&ctx.agents, &installed, &self.lang);
         }
         true
+    }
+
+    /// Cycles the active TUI language across all shipped Fluent bundles.
+    pub fn cycle_language(&mut self) {
+        self.lang = self.lang.next_language();
+        if let Some(picker) = self.picker.as_mut() {
+            picker.refresh_language(&self.lang);
+        }
     }
 
     /// Reduce motion: the setting, or the screen-reader mode, which implies it.
@@ -277,35 +331,53 @@ impl<'a> App<'a> {
     pub fn draw<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> io::Result<()> {
         let started = Instant::now();
         let mut drew_preview = false;
-        if let Some(picker) = self.picker.as_mut() {
-            let still = self.ctx.config.ui.reduce_motion || self.ctx.config.ui.screen_reader;
-            let lang = &self.ctx.lang;
-            let theme = self.theme;
-            terminal
-                .draw(|frame| picker.render(frame, frame.area(), lang, &theme, still, started))
-                .map_err(|error| io::Error::other(error.to_string()))?;
-            if let Some(ms) = picker.frame_max_ms {
-                self.stats.animation_frame_max_ms =
-                    Some(self.stats.animation_frame_max_ms.map_or(ms, |m| m.max(ms)));
-            }
-            self.last_frame = Instant::now();
-            return Ok(());
-        }
+        let still = self.ctx.config.ui.reduce_motion || self.ctx.config.ui.screen_reader;
+        let modal_open = self.picker.is_some();
         terminal
             .draw(|frame| {
-                let (list_area, preview_area) = self.preview.areas(frame.area());
-                let session = preview_area
-                    .and(self.rows.get(self.selected))
-                    .map(|row| &self.sessions[row.index]);
-                self.preview.select(session, &self.ctx.lang, started);
-                list::render(frame, self, list_area);
-                if let Some(area) = preview_area {
-                    self.preview.render(frame, area, &self.ctx.lang);
+                let area = frame.area();
+                if modal_open && !picker::Picker::modal(area) {
+                    if let Some(picker) = self.picker.as_mut() {
+                        picker.render(frame, area, &self.lang, &self.theme, still, started);
+                    }
+                    return;
+                }
+                let preview_area = list::render_screen(frame, self, area);
+                if preview_area.is_none() {
+                    self.focus = Focus::List;
+                }
+                if let Some(pane) = preview_area {
+                    let session = self
+                        .rows
+                        .get(self.selected)
+                        .map(|row| &self.sessions[row.index]);
+                    self.preview.select(session, &self.lang, started);
+                    self.preview.render(
+                        frame,
+                        pane,
+                        &self.lang,
+                        &self.theme,
+                        &self.ctx.agents,
+                        &self.ctx.env.home,
+                        self.query.terms(),
+                        &self.ctx.config.keys,
+                        self.focus == Focus::Preview && !modal_open,
+                    );
                     drew_preview = true;
+                }
+                if let Some(picker) = self.picker.as_mut() {
+                    picker.render(frame, area, &self.lang, &self.theme, still, started);
                 }
             })
             .map_err(|error| io::Error::other(error.to_string()))?;
-        if drew_preview {
+        if let Some(ms) = self.picker.as_ref().and_then(|p| p.frame_max_ms) {
+            self.stats.animation_frame_max_ms =
+                Some(self.stats.animation_frame_max_ms.map_or(ms, |m| m.max(ms)));
+        }
+        if modal_open {
+            self.last_frame = Instant::now();
+        }
+        if drew_preview && !modal_open {
             self.preview.record_draw(&mut self.stats);
         }
         Ok(())
@@ -335,13 +407,14 @@ impl<'a> App<'a> {
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.pending = None;
-                    return Err(io::Error::other(self.ctx.lang.t("tui-refresh-failed")));
+                    return Err(io::Error::other(self.lang.t("tui-refresh-failed")));
                 }
                 Err(TryRecvError::Empty) => break,
             }
         }
         if !self.sampled_idle
             && self.pending.is_none()
+            && !self.preview.busy()
             && self.last_input.elapsed() >= Duration::from_secs(5)
         {
             self.stats.rss_idle_mb = memory::rss_mb();
@@ -364,7 +437,11 @@ impl<'a> App<'a> {
         self.pending.is_some()
     }
 
-    pub fn interact<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> io::Result<Outcome> {
+    pub fn interact<B: Backend>(
+        &mut self,
+        terminal: &mut Terminal<B>,
+        after_theme: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<Outcome> {
         let detection = theme::start(
             &self.ctx.env,
             self.ctx.config.ui.theme,
@@ -394,6 +471,9 @@ impl<'a> App<'a> {
                 self.draw(terminal)?;
             }
         }
+        // Enable mouse capture after OSC 11 probing so motion bytes and VT input toggling
+        // do not interfere with theme detection on Unix or Windows ConPTY.
+        after_theme()?;
         loop {
             if let Some(outcome) = self.tick(terminal)? {
                 return Ok(outcome);
@@ -414,17 +494,233 @@ impl<'a> App<'a> {
                         self.draw(terminal)?;
                     }
                 }
+                Event::Mouse(mouse) => {
+                    let (outcome, redraw) = self.mouse(mouse, Instant::now());
+                    if let Some(outcome) = outcome {
+                        return Ok(outcome);
+                    }
+                    if redraw {
+                        self.draw(terminal)?;
+                    }
+                }
                 Event::Resize(_, _) => self.draw(terminal)?,
                 _ => {}
             }
         }
     }
 
+    pub fn mouse(&mut self, mouse: MouseEvent, now: Instant) -> (Option<Outcome>, bool) {
+        // Passive mouse motion/release/drag events under ?1003h must not starve the 5 s idle RSS timer.
+        if !matches!(
+            mouse.kind,
+            MouseEventKind::ScrollUp
+                | MouseEventKind::ScrollDown
+                | MouseEventKind::Down(MouseButton::Left)
+        ) {
+            return (None, false);
+        }
+        self.last_input = now;
+        self.sampled_idle = false;
+        let (col, row) = (mouse.column, mouse.row);
+        if let Some(picker) = self.picker.as_mut() {
+            match mouse.kind {
+                MouseEventKind::ScrollUp => {
+                    let n = picker.cards.len().max(1);
+                    picker.highlighted = (picker.highlighted + n - 1) % n;
+                    return (None, true);
+                }
+                MouseEventKind::ScrollDown => {
+                    let n = picker.cards.len().max(1);
+                    picker.highlighted = (picker.highlighted + 1) % n;
+                    return (None, true);
+                }
+                MouseEventKind::Down(MouseButton::Left) => {
+                    if let Some((_, idx)) = picker
+                        .card_rects
+                        .iter()
+                        .find(|(rect, _)| contains(*rect, col, row))
+                        .copied()
+                    {
+                        if let Some(card) = picker.cards.get(idx)
+                            && card.enabled
+                        {
+                            let to = card.agent;
+                            let picker = self.picker.take().expect("picker is open");
+                            let outcome = match picker.mode {
+                                picker::Mode::Relay { reference, .. } => {
+                                    Outcome::Relay { reference, to }
+                                }
+                                picker::Mode::New { cwd } => Outcome::New { agent: to, cwd },
+                            };
+                            return (Some(outcome), false);
+                        }
+                        picker.highlighted = idx;
+                        return (None, true);
+                    }
+                    if picker
+                        .modal_rect
+                        .is_some_and(|rect| !contains(rect, col, row))
+                    {
+                        self.picker = None;
+                        return (None, true);
+                    }
+                    return (None, false);
+                }
+                _ => return (None, false),
+            }
+        }
+
+        match mouse.kind {
+            MouseEventKind::ScrollUp => {
+                if self
+                    .layout_rects
+                    .preview
+                    .is_some_and(|rect| contains(rect, col, row))
+                {
+                    return (None, self.preview.scroll_lines(3));
+                }
+                self.select(self.selected.saturating_sub(1));
+                (None, true)
+            }
+            MouseEventKind::ScrollDown => {
+                if self
+                    .layout_rects
+                    .preview
+                    .is_some_and(|rect| contains(rect, col, row))
+                {
+                    return (None, self.preview.scroll_lines(-3));
+                }
+                self.select(self.selected + 1);
+                (None, true)
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                if self
+                    .layout_rects
+                    .lang_pill
+                    .is_some_and(|rect| contains(rect, col, row))
+                {
+                    self.cycle_language();
+                    return (None, true);
+                }
+                if self
+                    .layout_rects
+                    .scope_pill
+                    .is_some_and(|rect| contains(rect, col, row))
+                {
+                    self.capture_selection();
+                    self.scope = self.scope.toggled(&self.current_dir);
+                    self.filter_rows();
+                    return (None, true);
+                }
+                if let Some((_, id)) = self
+                    .layout_rects
+                    .agent_tabs
+                    .iter()
+                    .find(|(rect, _)| contains(*rect, col, row))
+                    .copied()
+                {
+                    self.capture_selection();
+                    self.agent_filter = if id.is_some() && self.agent_filter == id {
+                        None
+                    } else {
+                        id
+                    };
+                    self.filter_rows();
+                    return (None, true);
+                }
+                if self
+                    .layout_rects
+                    .preview
+                    .is_some_and(|rect| contains(rect, col, row))
+                {
+                    self.focus = Focus::Preview;
+                    self.preview.on_focus();
+                    return (None, true);
+                }
+                if contains(self.layout_rects.list_rows, col, row) {
+                    self.focus = Focus::List;
+                    if let Some((_, idx)) = self
+                        .layout_rects
+                        .row_hits
+                        .iter()
+                        .find(|(y, _)| *y == row)
+                        .copied()
+                    {
+                        self.select(idx);
+                    }
+                    return (None, true);
+                }
+                if self
+                    .layout_rects
+                    .search_box
+                    .is_some_and(|rect| contains(rect, col, row))
+                    || self
+                        .layout_rects
+                        .list_panel
+                        .is_some_and(|rect| contains(rect, col, row))
+                {
+                    if self.focus != Focus::List {
+                        self.focus = Focus::List;
+                        return (None, true);
+                    }
+                    return (None, false);
+                }
+                (None, false)
+            }
+            _ => (None, false),
+        }
+    }
+
+    fn run_bound_action(&mut self, action: Action, now: Instant) -> (Option<Outcome>, bool) {
+        match action {
+            Action::Resume => (
+                self.selection()
+                    .map(|session| Outcome::Resume(session.reference())),
+                false,
+            ),
+            Action::FolderToggle => {
+                self.capture_selection();
+                self.scope = self.scope.toggled(&self.current_dir);
+                self.filter_rows();
+                (None, true)
+            }
+            Action::ClearFilter => {
+                // Clearing an empty filter changes nothing, so the selection stays.
+                if !self.filter.is_empty() {
+                    self.filter.clear();
+                    self.refilter();
+                }
+                (None, true)
+            }
+            Action::PreviewToggle => {
+                self.preview.toggle();
+                if !self.preview.shown() {
+                    self.focus = Focus::List;
+                }
+                (None, true)
+            }
+            Action::Relay => (None, self.open_picker(true, now)),
+            Action::NewSession => (None, self.open_picker(false, now)),
+        }
+    }
+
     pub fn key(&mut self, key: KeyEvent, now: Instant) -> (Option<Outcome>, bool) {
         self.last_input = now;
         self.sampled_idle = false;
+        let code = key.code;
+        let mods = key.modifiers;
         if let Some(picker) = self.picker.as_mut() {
             let spec = key_spec(key);
+            if code == KeyCode::Char('l')
+                && mods == KeyModifiers::CONTROL
+                && spec
+                    .as_ref()
+                    .and_then(|s| self.ctx.config.keys.action_for(s))
+                    != Some(Action::Resume)
+            {
+                self.cycle_language();
+                return (None, true);
+            }
             return match picker.key(key, &self.ctx.config.keys, spec.as_ref()) {
                 Picked::Stay(redraw) => (None, redraw),
                 Picked::Back => {
@@ -442,11 +738,80 @@ impl<'a> App<'a> {
                 }
             };
         }
-        let code = key.code;
-        let mods = key.modifiers;
         if code == KeyCode::Char('c') && mods == KeyModifiers::CONTROL {
             return (Some(Outcome::Quit), false);
         }
+
+        let preview_page = self.preview.page_step();
+
+        if self.focus == Focus::Preview {
+            if code == KeyCode::Esc && mods.is_empty() {
+                self.focus = Focus::List;
+                return (None, true);
+            }
+            // User-configured [keys] always take precedence over secondary shortcuts.
+            if let Some(action) =
+                key_spec(key).and_then(|spec| self.ctx.config.keys.action_for(&spec))
+            {
+                return self.run_bound_action(action, now);
+            }
+            match (code, mods) {
+                (KeyCode::Char('l'), KeyModifiers::CONTROL) => {
+                    self.cycle_language();
+                    return (None, true);
+                }
+                (KeyCode::Char('a'), KeyModifiers::CONTROL) => {
+                    self.cycle_agent_filter();
+                    return (None, true);
+                }
+                (KeyCode::Char('r'), KeyModifiers::CONTROL)
+                | (KeyCode::Right | KeyCode::Left, KeyModifiers::ALT)
+                | (KeyCode::Left | KeyCode::Char('q' | '/'), KeyModifiers::NONE) => {
+                    self.focus = Focus::List;
+                    return (None, true);
+                }
+                (KeyCode::Char('/' | '_' | '\x1f'), KeyModifiers::CONTROL) => {
+                    self.preview.toggle();
+                    if !self.preview.shown() {
+                        self.focus = Focus::List;
+                    }
+                    return (None, true);
+                }
+                (KeyCode::Up | KeyCode::Char('k'), KeyModifiers::NONE)
+                | (KeyCode::Char('p'), KeyModifiers::CONTROL) => {
+                    return (None, self.preview.scroll_lines(1));
+                }
+                (KeyCode::Down | KeyCode::Char('j'), KeyModifiers::NONE)
+                | (KeyCode::Char('n'), KeyModifiers::CONTROL) => {
+                    return (None, self.preview.scroll_lines(-1));
+                }
+                (KeyCode::Up, KeyModifiers::ALT) => {
+                    return (None, self.preview.scroll_lines(3));
+                }
+                (KeyCode::Down, KeyModifiers::ALT) => {
+                    return (None, self.preview.scroll_lines(-3));
+                }
+                (KeyCode::PageUp, KeyModifiers::NONE | KeyModifiers::ALT)
+                | (KeyCode::Char('b'), KeyModifiers::CONTROL) => {
+                    return (None, self.preview.scroll_lines(preview_page));
+                }
+                (KeyCode::PageDown, KeyModifiers::NONE | KeyModifiers::ALT)
+                | (KeyCode::Char(' '), KeyModifiers::NONE)
+                | (KeyCode::Char('f'), KeyModifiers::CONTROL) => {
+                    return (None, self.preview.scroll_lines(-preview_page));
+                }
+                (KeyCode::Home | KeyCode::Char('g'), KeyModifiers::NONE)
+                | (KeyCode::Home, KeyModifiers::ALT) => {
+                    return (None, self.preview.scroll_to_top());
+                }
+                (KeyCode::End, KeyModifiers::NONE | KeyModifiers::ALT)
+                | (KeyCode::Char('G'), KeyModifiers::SHIFT | KeyModifiers::NONE) => {
+                    return (None, self.preview.scroll_to_bottom());
+                }
+                _ => return (None, false),
+            }
+        }
+
         if code == KeyCode::Esc && mods.is_empty() {
             let elapsed = now.saturating_duration_since(self.started);
             return (
@@ -463,39 +828,62 @@ impl<'a> App<'a> {
             self.refilter();
             return (None, true);
         }
-        let action = key_spec(key).and_then(|spec| self.ctx.config.keys.action_for(&spec));
-        match action {
-            Some(Action::Resume) => {
-                return (
-                    self.selection()
-                        .map(|session| Outcome::Resume(session.reference())),
-                    false,
-                );
-            }
-            Some(Action::FolderToggle) => {
-                self.capture_selection();
-                self.scope = self.scope.toggled(&self.current_dir);
-                self.filter_rows();
-                return (None, true);
-            }
-            Some(Action::ClearFilter) => {
-                // Clearing an empty filter changes nothing, so the selection stays.
-                if !self.filter.is_empty() {
-                    self.filter.clear();
-                    self.refilter();
-                }
-                return (None, true);
-            }
-            Some(Action::PreviewToggle) => {
-                self.preview.toggle();
-                return (None, true);
-            }
-            Some(Action::Relay) => return (None, self.open_picker(true, now)),
-            Some(Action::NewSession) => return (None, self.open_picker(false, now)),
-            None => {}
+        // User-configured [keys] always take precedence over secondary shortcuts.
+        if let Some(action) = key_spec(key).and_then(|spec| self.ctx.config.keys.action_for(&spec))
+        {
+            return self.run_bound_action(action, now);
         }
-        if mods == KeyModifiers::ALT && matches!(code, KeyCode::Up | KeyCode::Down) {
-            return (None, self.preview.scroll(code == KeyCode::Up));
+        if code == KeyCode::Char('l') && mods == KeyModifiers::CONTROL {
+            self.cycle_language();
+            return (None, true);
+        }
+        if (code == KeyCode::Char('r') && mods == KeyModifiers::CONTROL)
+            || (code == KeyCode::Right && mods == KeyModifiers::ALT)
+        {
+            if self.preview.shown() {
+                self.focus = Focus::Preview;
+                self.preview.on_focus();
+                return (None, true);
+            }
+            return (None, false);
+        }
+        if mods == KeyModifiers::ALT {
+            match code {
+                KeyCode::Up => return (None, self.preview.scroll_lines(3)),
+                KeyCode::Down => return (None, self.preview.scroll_lines(-3)),
+                KeyCode::PageUp => return (None, self.preview.scroll_lines(preview_page)),
+                KeyCode::PageDown => return (None, self.preview.scroll_lines(-preview_page)),
+                KeyCode::Home => return (None, self.preview.scroll_to_top()),
+                KeyCode::End => return (None, self.preview.scroll_to_bottom()),
+                _ => {}
+            }
+        }
+        if mods == KeyModifiers::CONTROL {
+            match code {
+                KeyCode::Char('a') => {
+                    self.cycle_agent_filter();
+                    return (None, true);
+                }
+                KeyCode::Char('n') | KeyCode::Char('j') => {
+                    self.select(self.selected + 1);
+                    return (None, true);
+                }
+                KeyCode::Char('p') | KeyCode::Char('k') => {
+                    self.select(self.selected.saturating_sub(1));
+                    return (None, true);
+                }
+                KeyCode::Char('w') => {
+                    if self.delete_prev_word() {
+                        self.refilter();
+                    }
+                    return (None, true);
+                }
+                KeyCode::Char('/') | KeyCode::Char('_') | KeyCode::Char('\x1f') => {
+                    self.preview.toggle();
+                    return (None, true);
+                }
+                _ => {}
+            }
         }
         if !mods.is_empty() {
             return (None, false);
@@ -564,14 +952,79 @@ impl<'a> App<'a> {
         self.preview.waiting()
     }
 
+    pub fn preview_loading_window(&self) -> bool {
+        self.preview.loading_window()
+    }
+
     pub fn preview_ready(&self) -> bool {
         self.preview.ready()
+    }
+
+    /// Counts sessions matching the current folder scope across all agents and per agent.
+    pub(super) fn agent_counts(&self) -> (usize, Vec<(AgentId, usize)>) {
+        let mut counts: Vec<(AgentId, usize)> = if self.ctx.agents.is_empty() {
+            AgentId::ALL.into_iter().map(|id| (id, 0)).collect()
+        } else {
+            self.ctx.agents.iter().map(|agent| (agent.id, 0)).collect()
+        };
+        let mut total = 0;
+        for session in &self.sessions {
+            if !in_scope(session, &self.scope) {
+                continue;
+            }
+            total += 1;
+            if let Some((_, count)) = counts.iter_mut().find(|(id, _)| *id == session.agent) {
+                *count += 1;
+            }
+        }
+        (total, counts)
+    }
+
+    pub(super) fn preview_areas(
+        &self,
+        area: ratatui::layout::Rect,
+    ) -> (ratatui::layout::Rect, Option<ratatui::layout::Rect>) {
+        self.preview.areas(area)
+    }
+
+    fn cycle_agent_filter(&mut self) {
+        let mut choices: Vec<Option<AgentId>> = vec![None];
+        if self.ctx.agents.is_empty() {
+            choices.extend(AgentId::ALL.into_iter().map(Some));
+        } else {
+            choices.extend(self.ctx.agents.iter().map(|agent| Some(agent.id)));
+        }
+        let next = choices
+            .iter()
+            .position(|choice| *choice == self.agent_filter)
+            .map_or(0, |idx| (idx + 1) % choices.len());
+        self.capture_selection();
+        self.agent_filter = choices[next];
+        self.filter_rows();
+    }
+
+    fn delete_prev_word(&mut self) -> bool {
+        let before = self.filter.len();
+        while self.filter.ends_with(char::is_whitespace) {
+            self.filter.pop();
+        }
+        while let Some(ch) = self.filter.chars().next_back() {
+            if ch.is_whitespace() {
+                break;
+            }
+            self.filter.pop();
+        }
+        self.filter.len() != before
     }
 
     fn filter_rows(&mut self) {
         self.query = Query::parse(&self.filter);
         self.rows = search(&self.sessions, &self.query, &self.scope)
             .into_iter()
+            .filter(|matched| {
+                self.agent_filter
+                    .is_none_or(|id| matched.session.agent == id)
+            })
             .map(|matched| Row {
                 index: matched.index,
                 via_message: matched.via_message.map(str::to_owned),
@@ -623,10 +1076,14 @@ fn key_spec(key: KeyEvent) -> Option<KeySpec> {
         _ => return None,
     };
     Some(KeySpec {
-        code,
+        shift: code != "backtab" && key.modifiers.contains(KeyModifiers::SHIFT),
+        code: if code == "tab" && key.modifiers.contains(KeyModifiers::SHIFT) {
+            "backtab".into()
+        } else {
+            code
+        },
         ctrl: key.modifiers.contains(KeyModifiers::CONTROL),
         alt: key.modifiers.contains(KeyModifiers::ALT),
-        shift: key.modifiers.contains(KeyModifiers::SHIFT),
     })
 }
 
@@ -808,27 +1265,28 @@ mod tests {
                 .map(|cell| cell.symbol())
                 .collect::<String>()
         };
-        assert!(buffer(&terminal).contains("distinct preview text"));
         assert!(buffer(&terminal).contains("Assistant"));
         assert!(buffer(&terminal).contains("reply end"));
         app.key(
-            KeyEvent::new(KeyCode::Up, KeyModifiers::ALT),
+            KeyEvent::new(KeyCode::Home, KeyModifiers::ALT),
             Instant::now(),
         );
         app.draw(&mut terminal).unwrap();
         assert!(buffer(&terminal).contains("distinct preview text"));
         assert!(!buffer(&terminal).contains("reply end"));
         app.key(
-            KeyEvent::new(KeyCode::Down, KeyModifiers::ALT),
+            KeyEvent::new(KeyCode::End, KeyModifiers::ALT),
             Instant::now(),
         );
+        app.draw(&mut terminal).unwrap();
+        assert!(buffer(&terminal).contains("reply end"));
         let toggle = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
         app.key(toggle, Instant::now());
         app.draw(&mut terminal).unwrap();
-        assert!(!buffer(&terminal).contains("distinct preview text"));
+        assert!(!buffer(&terminal).contains("reply end"));
         app.key(toggle, Instant::now());
         app.draw(&mut terminal).unwrap();
-        assert!(buffer(&terminal).contains("distinct preview text"));
+        assert!(buffer(&terminal).contains("reply end"));
         assert_eq!(app.selection().unwrap().id, "preview-id");
         assert!(app.stats.preview_cached_max_ms.is_some());
     }
@@ -907,5 +1365,778 @@ mod tests {
                 cwd: app.current_dir.clone()
             })
         );
+    }
+
+    #[test]
+    fn agent_filter_cycle_and_fzf_shortcuts_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::new(dir.path(), Os::current());
+        let config = Config::default();
+        let agents = config.configured_agents(&env);
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config,
+            agents,
+            lang: I18n::new("en"),
+        };
+        let start = Instant::now();
+        let mut app = App::new(&ctx, start);
+        let mut c = Session::new(AgentId::Claude, "c1", "c.jsonl").unwrap();
+        c.last_at = Some(3);
+        let mut x = Session::new(AgentId::Codex, "x1", "x.jsonl").unwrap();
+        x.last_at = Some(2);
+        let mut a = Session::new(AgentId::Agy, "a1", "a.jsonl").unwrap();
+        a.last_at = Some(1);
+        app.sessions = vec![c, x, a];
+        app.filter_rows();
+        assert_eq!(app.rows.len(), 3);
+
+        let ctrl_a = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL);
+        app.key(ctrl_a, start);
+        assert_eq!(app.agent_filter, Some(AgentId::Claude));
+        assert_eq!(app.rows.len(), 1);
+        app.key(ctrl_a, start);
+        assert_eq!(app.agent_filter, Some(AgentId::Codex));
+        assert_eq!(app.rows.len(), 1);
+        app.key(ctrl_a, start);
+        assert_eq!(app.agent_filter, Some(AgentId::Agy));
+        assert_eq!(app.rows.len(), 1);
+        app.key(ctrl_a, start);
+        assert_eq!(app.agent_filter, None);
+        assert_eq!(app.rows.len(), 3);
+
+        let ctrl_n = KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL);
+        let ctrl_p = KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL);
+        app.key(ctrl_n, start);
+        assert_eq!(app.selected, 1);
+        app.key(ctrl_p, start);
+        assert_eq!(app.selected, 0);
+
+        app.filter = "alpha beta".into();
+        let ctrl_w = KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL);
+        app.key(ctrl_w, start);
+        assert_eq!(app.filter, "alpha ");
+        app.key(ctrl_w, start);
+        assert_eq!(app.filter, "");
+    }
+
+    #[test]
+    fn wide_layout_renders_search_tabs_preview_and_modal_overlay() {
+        use ratatui::backend::TestBackend;
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::new(dir.path(), Os::current());
+        let config = Config::default();
+        let agents = config.configured_agents(&env);
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config,
+            agents,
+            lang: I18n::new("ko"),
+        };
+        let mut app = App::new(&ctx, Instant::now());
+        app.theme = Theme::for_background(Some(sessiontower_core::state::Background::Rgb([
+            36, 39, 58,
+        ])));
+        let path = dir.path().join("wide.jsonl");
+        let user = serde_json::json!({"type":"user","message":{"content":"로그인 오류 고치기"}});
+        let reply = serde_json::json!({
+            "type":"assistant","message":{"content":[{"type":"text","text":"확인했습니다\n```rust\nfn fix() {}\n```"}]}
+        });
+        std::fs::write(&path, format!("{user}\n{reply}\n")).unwrap();
+        let mut s = Session::new(AgentId::Claude, "wide-id", path).unwrap();
+        s.set_title("로그인 리다이렉트 수정").unwrap();
+        s.cwd = Some(dir.path().join("projects").join("myapp"));
+        s.user_turns = 3;
+        s.last_at = Some(now_ms());
+        app.sessions = vec![s];
+        app.availability = Some(AgentId::ALL.iter().map(|&id| (id, true, true)).collect());
+        app.filter_rows();
+
+        let mut terminal = Terminal::new(TestBackend::new(120, 36)).unwrap();
+        app.draw(&mut terminal).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.preview_waiting() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.tick(&mut terminal).unwrap();
+        }
+        let text = |t: &Terminal<TestBackend>| -> String {
+            let mut out = String::new();
+            let mut skip_wide = false;
+            for cell in t.backend().buffer().content() {
+                if skip_wide {
+                    skip_wide = false;
+                    continue;
+                }
+                let sym = cell.symbol();
+                out.push_str(sym);
+                if sessiontower_core::text::width(sym) == 2 {
+                    skip_wide = true;
+                }
+            }
+            out
+        };
+        let screen = text(&terminal);
+        assert!(screen.contains("검색"), "missing search box");
+        assert!(screen.contains("세션 목록 (1)"), "missing list title");
+        assert!(screen.contains("미리보기"), "missing preview title");
+        assert!(screen.contains("전체 1"), "missing All tab count");
+        assert!(screen.contains("myapp"), "missing basename folder");
+        assert!(screen.contains("fn fix()"), "missing code block line");
+
+        app.key(
+            KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+            Instant::now() + Duration::from_secs(1),
+        );
+        app.draw(&mut terminal).unwrap();
+        let modal = text(&terminal);
+        assert!(modal.contains("넘기기"), "missing modal title");
+        assert!(modal.contains("이 AI로 넘기기"), "missing relay card tag");
+        assert!(
+            modal.contains("검색"),
+            "modal should keep background screen visible"
+        );
+    }
+
+    #[test]
+    fn preview_focus_full_chat_scroll_markdown_mouse_and_lang_toggle() {
+        use ratatui::backend::TestBackend;
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::new(dir.path(), Os::current());
+        let config = Config::default();
+        let agents = config.configured_agents(&env);
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config,
+            agents,
+            lang: I18n::new("ko"),
+        };
+        let mut app = App::new(&ctx, Instant::now());
+        let path = dir.path().join("full.jsonl");
+        let mut lines = Vec::new();
+        for i in 0..12 {
+            let u = serde_json::json!({"type":"user","message":{"content": format!("질문_{i}")}});
+            let a = serde_json::json!({"type":"assistant","message":{"content":[{"type":"text","text": format!("응답_{i} **중요** `code_{i}`\n```rust\nlet x = {i};\n```")}]}});
+            lines.push(u.to_string());
+            lines.push(a.to_string());
+        }
+        std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+        let mut s = Session::new(AgentId::Claude, "full-id", path).unwrap();
+        s.set_title("긴 대화 테스트").unwrap();
+        s.last_at = Some(now_ms());
+        app.sessions = vec![s];
+        app.filter_rows();
+
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        app.draw(&mut terminal).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.preview_waiting() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.tick(&mut terminal).unwrap();
+        }
+        let text = |t: &Terminal<TestBackend>| -> String {
+            let mut out = String::new();
+            let mut skip_wide = false;
+            for cell in t.backend().buffer().content() {
+                if skip_wide {
+                    skip_wide = false;
+                    continue;
+                }
+                let sym = cell.symbol();
+                out.push_str(sym);
+                if sessiontower_core::text::width(sym) == 2 {
+                    skip_wide = true;
+                }
+            }
+            out
+        };
+        // Bottom-first: latest message (11) is visible immediately with Markdown stripped.
+        let initial = text(&terminal);
+        assert!(
+            initial.contains("응답_11"),
+            "latest turn should appear first"
+        );
+        assert!(
+            !initial.contains("**중요**"),
+            "markdown bold markers should be stripped"
+        );
+        assert!(
+            !initial.contains("`code_11`"),
+            "markdown inline code ticks should be stripped"
+        );
+        assert!(
+            !initial.contains("질문_0"),
+            "earliest turn should be scrolled above"
+        );
+
+        // Enter Preview Focus with Ctrl+R -> triggers Stage 2 full transcript load.
+        app.key(
+            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+            Instant::now(),
+        );
+        assert_eq!(app.focus, Focus::Preview);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.preview.loading_window() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.tick(&mut terminal).unwrap();
+        }
+        assert!(app.preview.window_loaded());
+
+        // Home jumps all the way to turn 0 (beyond the 8-turn brief).
+        app.key(
+            KeyEvent::new(KeyCode::Home, KeyModifiers::NONE),
+            Instant::now(),
+        );
+        app.draw(&mut terminal).unwrap();
+        let top = text(&terminal);
+        assert!(
+            top.contains("질문_0"),
+            "should scroll back to very first turn"
+        );
+
+        // End jumps back to latest message.
+        app.key(
+            KeyEvent::new(KeyCode::End, KeyModifiers::NONE),
+            Instant::now(),
+        );
+        app.draw(&mut terminal).unwrap();
+        let bottom = text(&terminal);
+        assert!(
+            bottom.contains("응답_11"),
+            "End should return to latest message"
+        );
+
+        // Mouse wheel over preview scrolls upward without changing list focus.
+        let pr = app.layout_rects.preview.expect("preview rect");
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::ScrollUp,
+                column: pr.x + 2,
+                row: pr.y + 2,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        assert!(app.preview.scroll_offset() > 0);
+
+        // Esc in Preview Focus returns to List instead of quitting.
+        let (out, _) = app.key(
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            Instant::now(),
+        );
+        assert_eq!(out, None);
+        assert_eq!(app.focus, Focus::List);
+
+        // Clicking language pill and Ctrl+L both toggle live language.
+        let lr = app.layout_rects.lang_pill.expect("lang pill rect");
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: lr.x,
+                row: lr.y,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        assert_eq!(app.lang.lang(), "en");
+        app.draw(&mut terminal).unwrap();
+        assert!(text(&terminal).contains("Search"));
+        app.key(
+            KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL),
+            Instant::now(),
+        );
+        assert_eq!(app.lang.lang(), "ko");
+    }
+
+    #[test]
+    fn hover_wheel_over_preview_scrolls_chat_without_clicking_even_from_short_brief() {
+        use ratatui::backend::TestBackend;
+        let home = tempfile::tempdir().unwrap();
+        let env = Env::new(home.path(), Os::current());
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config: Config::default(),
+            agents: Vec::new(),
+            lang: I18n::new("ko"),
+        };
+        let path_main = home.path().join("short-tail.jsonl");
+        let path_other = home.path().join("other.jsonl");
+        let mut lines = Vec::new();
+        // 12 older multi-line turns so full chat overflows the preview viewport.
+        for i in 0..12 {
+            let role_line = if i % 2 == 0 {
+                serde_json::json!({
+                    "type": "user",
+                    "message": { "content": format!("older_{i}_line1\nolder_{i}_line2\nolder_{i}_line3\nolder_{i}_line4") }
+                })
+            } else {
+                serde_json::json!({
+                    "type": "assistant",
+                    "message": { "content": [{ "type": "text", "text": format!("older_{i}_line1\nolder_{i}_line2\nolder_{i}_line3\nolder_{i}_line4") }] }
+                })
+            };
+            lines.push(role_line.to_string());
+        }
+        // Last 8 turns fit completely on one screen (`max_scroll == 0` for the initial brief).
+        for i in 0..8 {
+            let role_line = if i % 2 == 0 {
+                serde_json::json!({ "type": "user", "message": { "content": format!("short_{i}") } })
+            } else {
+                serde_json::json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": format!("short_{i}") }] } })
+            };
+            lines.push(role_line.to_string());
+        }
+        std::fs::write(&path_main, format!("{}\n", lines.join("\n"))).unwrap();
+        std::fs::write(
+            &path_other,
+            format!(
+                "{}\n",
+                serde_json::json!({ "type": "user", "message": { "content": "other" } })
+            ),
+        )
+        .unwrap();
+
+        let mut s_main = Session::new(AgentId::Claude, "short-tail", path_main).unwrap();
+        s_main.set_title("short tail session").unwrap();
+        s_main.last_at = Some(now_ms());
+        let mut s_other = Session::new(AgentId::Codex, "other", path_other).unwrap();
+        s_other.set_title("other session").unwrap();
+        s_other.last_at = Some(now_ms().saturating_sub(60_000));
+
+        let mut app = App::new(&ctx, Instant::now());
+        app.sessions = vec![s_main, s_other];
+        app.filter_rows();
+
+        let mut terminal = Terminal::new(TestBackend::new(110, 28)).unwrap();
+        app.draw(&mut terminal).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.preview_waiting() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.tick(&mut terminal).unwrap();
+        }
+        assert!(app.preview_ready());
+        assert_eq!(app.focus, Focus::List);
+        assert_eq!(app.selected, 0);
+
+        // Hover over the right preview pane and roll wheel up without clicking or pressing Ctrl+R.
+        let pr = app.layout_rects.preview.expect("preview rect");
+        let (_, redraw) = app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::ScrollUp,
+                column: pr.x + 4,
+                row: pr.y + 4,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        assert!(redraw);
+        // Simulate interact's synchronous redraw while full_job is still loading.
+        app.draw(&mut terminal).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.preview.loading_window() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.tick(&mut terminal).unwrap();
+        }
+        assert!(app.preview.window_loaded());
+        assert_eq!(app.focus, Focus::List);
+        assert_eq!(
+            app.preview.scroll_offset(),
+            3,
+            "intermediate draw during full load must not wipe queued hover wheel-up scroll"
+        );
+
+        // Scrolling over the left session list moves the selected row instead of the chat.
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 4,
+                row: 6,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        assert_eq!(app.selected, 1);
+    }
+
+    #[test]
+    fn contract_rebindings_idle_mouse_motion_korean_columns_and_empty_preview_hold() {
+        use ratatui::backend::TestBackend;
+        let home = tempfile::tempdir().unwrap();
+        let env = Env::new(home.path(), Os::current());
+        let config = Config::parse("[keys]\nrelay = \"ctrl-r\"\nclear_filter = \"ctrl-l\"\n");
+        let agents = config.configured_agents(&env);
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config,
+            agents,
+            lang: I18n::new("ko"),
+        };
+        let path = home.path().join("clipped.jsonl");
+        let mut lines = Vec::new();
+        for i in 0..10 {
+            lines.push(
+                serde_json::json!({"type":"user","message":{"content": format!("질문 {i}")}})
+                    .to_string(),
+            );
+            lines.push(
+                serde_json::json!({"type":"assistant","message":{"content":[{"type":"text","text": format!("응답 {i}")}]}})
+                    .to_string(),
+            );
+        }
+        std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+        let mut s = Session::new(AgentId::Claude, "clipped-id", path).unwrap();
+        s.set_title("한국어 칼럼 확인").unwrap();
+        s.cwd = Some(home.path().join("proj"));
+        s.user_turns = 12;
+        s.last_at = Some(now_ms() - 23 * 3_600_000);
+
+        let mut app = App::new(&ctx, Instant::now());
+        app.sessions = vec![s];
+        app.availability = Some(AgentId::ALL.iter().map(|&id| (id, true, true)).collect());
+        app.filter_rows();
+
+        let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+        app.draw(&mut terminal).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.preview_waiting() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.tick(&mut terminal).unwrap();
+        }
+        let text = |t: &Terminal<TestBackend>| -> String {
+            let mut out = String::new();
+            let mut skip_wide = false;
+            for cell in t.backend().buffer().content() {
+                if skip_wide {
+                    skip_wide = false;
+                    continue;
+                }
+                let sym = cell.symbol();
+                out.push_str(sym);
+                if sessiontower_core::text::width(sym) == 2 {
+                    skip_wide = true;
+                }
+            }
+            out
+        };
+
+        // Korean age column (9 cells), localized badge, and clipped notice before full load.
+        let screen = text(&terminal);
+        assert!(
+            screen.contains("23시간 전"),
+            "23시간 전 truncated:\n{screen}"
+        );
+        assert!(screen.contains("한글"), "missing Korean badge:\n{screen}");
+        assert!(
+            !screen.contains(" KO "),
+            "English badge leaked into Korean UI"
+        );
+        assert!(
+            screen.contains("위 내용 생략"),
+            "clipped banner missing when user_turns > shown turns:\n{screen}"
+        );
+
+        // Passive mouse motion must not reset last_input (idle RSS sampling).
+        let earlier = Instant::now() - Duration::from_secs(10);
+        app.last_input = earlier;
+        app.sampled_idle = true;
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::Moved,
+                column: 10,
+                row: 10,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        assert_eq!(app.last_input, earlier);
+        assert!(app.sampled_idle);
+
+        // Clicking preview enters Preview focus; clicking search box returns to List focus.
+        let pr = app.layout_rects.preview.expect("preview rect");
+        let sr = app.layout_rects.search_box.expect("search box rect");
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: pr.x + 2,
+                row: pr.y + 2,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        assert_eq!(app.focus, Focus::Preview);
+
+        // Rebound clear_filter (Ctrl+L) works even inside Preview focus and does not cycle lang.
+        app.filter = "한국어".into();
+        app.key(
+            KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL),
+            Instant::now(),
+        );
+        assert_eq!(app.filter, "");
+        assert_eq!(app.lang.lang(), "ko");
+
+        // Rebound relay (Ctrl+R) opens picker even inside Preview focus.
+        app.key(
+            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+            Instant::now(),
+        );
+        assert!(app.picker.is_some());
+        app.key(
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            Instant::now(),
+        );
+        assert!(app.picker.is_none());
+
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: sr.x + 2,
+                row: sr.y + 1,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        assert_eq!(app.focus, Focus::List);
+
+        // Clicking Claude tab selects it; clicking it again toggles back to All.
+        let claude_tab = app
+            .layout_rects
+            .agent_tabs
+            .iter()
+            .find(|(_, id)| *id == Some(AgentId::Claude))
+            .map(|(r, _)| *r)
+            .expect("claude tab rect");
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: claude_tab.x,
+                row: claude_tab.y,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        assert_eq!(app.agent_filter, Some(AgentId::Claude));
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: claude_tab.x,
+                row: claude_tab.y,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        assert_eq!(app.agent_filter, None);
+
+        // Rebound Ctrl+R and Ctrl+L also win in List focus.
+        app.filter = "keep".into();
+        app.key(
+            KeyEvent::new(KeyCode::Char('l'), KeyModifiers::CONTROL),
+            Instant::now(),
+        );
+        assert_eq!(app.filter, "");
+        assert_eq!(app.lang.lang(), "ko");
+        app.key(
+            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+            Instant::now(),
+        );
+        assert!(app.picker.is_some());
+        app.key(
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+            Instant::now(),
+        );
+
+        // Filtering to 0 matches still renders the bordered Preview panel.
+        app.filter = "zzzz_no_match".into();
+        app.filter_rows();
+        app.draw(&mut terminal).unwrap();
+        let empty = text(&terminal);
+        assert!(
+            empty.contains("미리보기"),
+            "empty preview title missing:\n{empty}"
+        );
+        assert!(
+            empty.contains("맞는 세션이 없습니다"),
+            "empty preview message missing:\n{empty}"
+        );
+    }
+
+    #[test]
+    fn wheel_scroll_stays_smooth_when_older_turns_expand_and_scrollbar_never_bloats() {
+        use ratatui::backend::TestBackend;
+        let home = tempfile::tempdir().unwrap();
+        let env = Env::new(home.path(), Os::current());
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config: Config::default(),
+            agents: Vec::new(),
+            lang: I18n::new("ko"),
+        };
+
+        // Case 1: older Stage 1 turns (12..18) exceed TURN_LIMIT (1,200 chars), while latest turn
+        // (19) is short. Hover wheel up once must keep scroll_offset == 3 with no upward jump.
+        let path_older_long = home.path().join("older-long.jsonl");
+        let mut lines = Vec::new();
+        for i in 0..19 {
+            let body = if i >= 12 {
+                format!("TURN_{i}_START\n{}", "long line content\n".repeat(250))
+            } else {
+                format!("older turn {i}")
+            };
+            let entry = if i % 2 == 0 {
+                serde_json::json!({"type":"user","message":{"content": body}})
+            } else {
+                serde_json::json!({"type":"assistant","message":{"content":[{"type":"text","text": body}]}})
+            };
+            lines.push(entry.to_string());
+        }
+        let short_last = serde_json::json!({
+            "type":"assistant",
+            "message":{"content":[{"type":"text","text": "final line A\nfinal line B\nfinal line C\nfinal line D\nfinal line E"}]}
+        });
+        lines.push(short_last.to_string());
+        std::fs::write(&path_older_long, format!("{}\n", lines.join("\n"))).unwrap();
+
+        let mut s1 = Session::new(AgentId::Claude, "older-long", path_older_long).unwrap();
+        s1.set_title("older long turns").unwrap();
+        s1.user_turns = 10;
+        s1.last_at = Some(now_ms());
+        let mut app = App::new(&ctx, Instant::now());
+        app.sessions = vec![s1];
+        app.filter_rows();
+
+        let mut terminal = Terminal::new(TestBackend::new(120, 32)).unwrap();
+        app.draw(&mut terminal).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.preview_waiting() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.tick(&mut terminal).unwrap();
+        }
+        assert!(app.preview_ready());
+        let pr = app.layout_rects.preview.expect("preview rect");
+        app.mouse(
+            MouseEvent {
+                kind: MouseEventKind::ScrollUp,
+                column: pr.x + 4,
+                row: pr.y + 4,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        app.draw(&mut terminal).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app.preview.loading_window() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app.tick(&mut terminal).unwrap();
+        }
+        assert!(app.preview.window_loaded());
+        app.draw(&mut terminal).unwrap();
+        assert_eq!(
+            app.preview.scroll_offset(),
+            3,
+            "expanding older clipped turns above the viewport must not jump scroll offset"
+        );
+
+        // Case 2: latest turn itself exceeds TURN_LIMIT (1,200 chars). Hover wheel up once must
+        // move the bottom visible line up by 3 lines, staying inside the latest turn.
+        let path_last_long = home.path().join("last-long.jsonl");
+        let mut lines2 = Vec::new();
+        for i in 0..19 {
+            let entry = if i % 2 == 0 {
+                serde_json::json!({"type":"user","message":{"content": format!("u{i}")}})
+            } else {
+                serde_json::json!({"type":"assistant","message":{"content":[{"type":"text","text": format!("a{i}")}]}})
+            };
+            lines2.push(entry.to_string());
+        }
+        let numbered: String = (0..180)
+            .map(|n| format!("L{n:03} padding text for wrapping check"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(numbered.chars().count() > 4_000);
+        lines2.push(
+            serde_json::json!({"type":"assistant","message":{"content":[{"type":"text","text": numbered}]}})
+                .to_string(),
+        );
+        std::fs::write(&path_last_long, format!("{}\n", lines2.join("\n"))).unwrap();
+
+        let mut s2 = Session::new(AgentId::Claude, "last-long", path_last_long).unwrap();
+        s2.set_title("last long turn").unwrap();
+        s2.user_turns = 10;
+        s2.last_at = Some(now_ms());
+        let mut app2 = App::new(&ctx, Instant::now());
+        app2.sessions = vec![s2];
+        app2.filter_rows();
+        app2.draw(&mut terminal).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app2.preview_waiting() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app2.tick(&mut terminal).unwrap();
+        }
+        assert!(app2.preview_ready());
+        let pr2 = app2.layout_rects.preview.expect("preview rect");
+        let bottom_row_text = |t: &Terminal<TestBackend>, r: Rect| -> String {
+            let y = r.bottom().saturating_sub(2);
+            (r.x..r.right())
+                .map(|x| t.backend().buffer()[(x, y)].symbol().to_string())
+                .collect::<String>()
+        };
+        let stage1_bottom = bottom_row_text(&terminal, pr2);
+        let stage1_num: usize = stage1_bottom
+            .split_whitespace()
+            .find_map(|tok| tok.strip_prefix('L')?.parse().ok())
+            .expect("expected Lnnn on Stage 1 bottom visible line");
+
+        app2.mouse(
+            MouseEvent {
+                kind: MouseEventKind::ScrollUp,
+                column: pr2.x + 4,
+                row: pr2.y + 4,
+                modifiers: KeyModifiers::NONE,
+            },
+            Instant::now(),
+        );
+        app2.draw(&mut terminal).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while app2.preview.loading_window() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            app2.tick(&mut terminal).unwrap();
+        }
+        assert!(app2.preview.window_loaded());
+        app2.draw(&mut terminal).unwrap();
+        let stage2_bottom = bottom_row_text(&terminal, pr2);
+        let stage2_num: usize = stage2_bottom
+            .split_whitespace()
+            .find_map(|tok| tok.strip_prefix('L')?.parse().ok())
+            .expect("expected Lnnn on Stage 2 bottom visible line");
+        assert_eq!(
+            stage1_num.saturating_sub(stage2_num),
+            3,
+            "bottom line should move up by 3 lines (stage1={stage1_bottom:?}, stage2={stage2_bottom:?})"
+        );
+
+        // Case 3: focusing preview keeps rounded border and capped `▐` scrollbar thumb.
+        app2.key(
+            KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
+            Instant::now(),
+        );
+        app2.draw(&mut terminal).unwrap();
+        let buf = terminal.backend().buffer();
+        let right_x = pr2.right().saturating_sub(1);
+        let thumb_cells = (pr2.y..pr2.bottom())
+            .filter(|&y| buf[(right_x, y)].symbol() == "▐")
+            .count();
+        assert!(
+            (1..=12).contains(&thumb_cells),
+            "expected capped thumb in 1..=12, got {thumb_cells}"
+        );
+        let thick_cells = (pr2.y..pr2.bottom())
+            .filter(|&y| buf[(right_x, y)].symbol() == "┃")
+            .count();
+        assert_eq!(thick_cells, 0, "focused preview border must not turn thick");
     }
 }

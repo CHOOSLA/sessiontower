@@ -40,6 +40,8 @@ Antigravity summary DB that is only read (data-model persistence table).
 
 **Performance Goals**: first frame ≤ 50 ms (warm), repeat preview ≤ 30 ms, first preview of
 25 MB ≤ 300 ms, animation frame ≤ 5 ms, background refresh of 1,000 sessions ≤ 300 ms.
+Stage 2 preview window is bounded (300 turns, 192 KiB total, 8,000 chars and 20 KiB per turn)
+so idle RSS stays ≤ 30 MB even with a large session expanded.
 
 **Constraints**: no network; never write to agent stores except the guarded Claude relocation
 copy (only when the recorded folder is gone) and the optional, marker-guarded skill folder; relay needs nothing installed in the target
@@ -79,6 +81,14 @@ review):
 - After the Antigravity store spike (2026-12-09): II — the summary DB is read from a cache
   copy so no lock is taken on the agent's files; V — that copy is derived from an agent store,
   so it belongs in the cache dir. The new dependency (rusqlite, bundled) has no network code.
+- Independent review re-check (2026-12-30): VI — Stage 2 preview scrolling moved out of
+  `tui/preview.rs` into `sessiontower-core/src/window.rs` so the TUI never invokes an adapter
+  directly. IV — keeping `window.rs` outside the `BRIEF` fingerprint closure preserves the
+  50 MB on-disk Stage 1 `BriefCache` across Stage 2 tweaks; `build.rs` now emits per-file and
+  per-subdirectory `cargo:rerun-if-changed` entries so in-place edits never leave stale
+  `PARSER` or `BRIEF` fingerprints. Real-store warm idle RSS is 23.7 to 24.1 MB (under 6 MB of
+  headroom below 30 MB), so `xtask budget` now measures idle RSS with Stage 2 and its rendered
+  cache live on the 25 MiB session.
 
 No unjustified violations remain.
 
@@ -114,8 +124,9 @@ crates/
 │       │   ├── codex.rs
 │       │   └── agy.rs          #   incl. pbtxt title decode + title cache, summary-DB snapshot (folder, sub-agents)
 │       ├── index.rs            # IndexEntry cache, incremental tail parse, de-dup, search text
-│       ├── search.rs           # query parse (dir:, words), fuzzy fields + message substring, match line
-│       ├── brief.rs            # Brief + BriefCache, backward tail read (preview only)
+│       ├── search.rs           # query parse (dir:, agent:, words), fuzzy fields + message substring, match line, Query::terms
+│       ├── brief.rs            # Brief + BriefCache, backward tail read (Stage 1 preview, truncated_older, OnceLock UUID replay scan)
+│       ├── window.rs           # bounded backward Stage 2 preview window (300 turns / 192 KiB / 8,000 chars / 20 KiB bytes)
 │       ├── transcript.rs       # cleaned transcript (FR-016) + paging for relay/show
 │       ├── mask.rs             # secret masking (FR-018, research R15)
 │       ├── relay.rs            # opening message, load command, command rendering, shell quoting
@@ -132,11 +143,15 @@ crates/
         ├── cmd/                # list, search, show, resume, relay, new, integrate, skill, doctor
         ├── plain/              # screen-reader front-end: numbered lines, stdin prompts
         └── tui/
-            ├── app.rs          # state machine: List ↔ Picker, selection by (agent,id), folder toggle
-            ├── list.rs         # nucleo-backed list widget, matched-message line
-            ├── preview.rs      # worker thread; debounce only on cache misses (R4)
-            ├── picker.rs       # card picker modal, compact fallback, cross-vendor notice
-            ├── theme.rs        # dark/light palettes, OSC 11 detection, NO_COLOR
+            ├── app.rs          # state machine: List / Preview focus / Picker, [keys] precedence, mouse
+            ├── list.rs         # search box, agent tabs, sessions list, query highlighting, footer
+            ├── markdown.rs     # zero-dependency Markdown and code-block renderer with cell-exact wrap
+            ├── memory.rs       # idle RSS sampling for LaunchStats (SC-005)
+            ├── mod.rs          # terminal setup, post-OSC-11 mouse capture lifecycle, outcome dispatch
+            ├── osc.rs          # OSC 11 terminal background detection and LateReply filter (R17)
+            ├── preview.rs      # two-stage worker preview (8-turn brief + on-demand full chat scroll)
+            ├── picker.rs       # centered rounded modal dialog, compact fallback, cross-vendor notice
+            ├── theme.rs        # dark/light palettes, WCAG 4.5:1 checks on tinted bg, NO_COLOR
             ├── bench.rs        # hidden --bench mode: scripted keys on TestBackend, writes LaunchStats
             └── art/            # braille z-buffer renderer (ported from handoff-rs), glyph extrusion
     ├── integrations/           # {wezterm.lua,tmux.conf,zellij.kdl,kitty.conf,wt.json,zsh.zsh,bash.sh,fish.fish,pwsh.ps1}
@@ -171,15 +186,17 @@ scenario uses only what exists by then.
    `LaunchStats`. String extraction into `en.ftl` and width-aware layout start here, so no
    text is hard-coded.
    Exit: quickstart 1–3, 5, 10, 11, 20, 21, and 24 without its skill line.
-2. **Preview (Story 2)**: brief, cache, preview pane and toggle, `show --brief [--json]`.
+2. **Preview (Story 2)**: Stage 1 brief and cache, Stage 2 bounded window (`window.rs`),
+   bottom-first Markdown preview pane, hover wheel scrolling, and toggle; `show --brief [--json]`.
    Exit: quickstart 4.
 3. **Relay (Story 3)**: cleaned, secret-masked, paged transcript (`show --transcript`,
    `show --json`), opening message with its length rules, picker with numbered cards, notice
    line and compact fallback, new-session picker, card art with reduce motion.
    Exit: quickstart 6, 7, 13, 17, 18, 19; SC-003, SC-007.
 4. **Reach (Story 4)**: integrations (popups and shell widgets pass `--after-exit close`),
-   release pipeline, install docs; English and Korean locales with the `.ftl` CI check; themes,
-   `NO_COLOR`, screen-reader front-end.
+   release pipeline, install docs; English and Korean locales with live language cycling and
+   the `.ftl` CI check; themes with tinted-background WCAG 4.5:1 checks, `NO_COLOR`,
+   screen-reader front-end.
    Exit: quickstart 8, 9, 14–16, 22, 23; SC-004, SC-008, SC-009.
 5. **Skill (Story 5)**: optional skill + marker-guarded install into each agent's skill folder
    (`AgentSpec.skill_dir`). Exit: quickstart 12 and the skill line of 24.

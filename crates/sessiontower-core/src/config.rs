@@ -300,7 +300,7 @@ impl KeySpec {
         let lower = s.trim().to_ascii_lowercase();
         let mut parts: Vec<&str> = lower.split('-').collect();
         // "ctrl--" would be ctrl + '-'; keep it simple: a trailing empty part means '-'.
-        let code = match parts.pop()? {
+        let mut code = match parts.pop()? {
             "" => "-".to_string(),
             c => c.to_string(),
         };
@@ -312,6 +312,11 @@ impl KeySpec {
                 "shift" => shift = true,
                 _ => return None,
             }
+        }
+        // Canonicalize `shift-tab` and `backtab` to one representation.
+        if (code == "tab" && shift) || code == "backtab" {
+            code = "backtab".to_string();
+            shift = false;
         }
         let valid = code.chars().count() == 1
             || NAMED_KEYS.contains(&code.as_str())
@@ -328,6 +333,31 @@ impl KeySpec {
     /// Typed characters belong to the filter (contracts/keys.md).
     pub fn is_printable_without_modifier(&self) -> bool {
         !self.ctrl && !self.alt && (self.code.chars().count() == 1 || self.code == "space")
+    }
+
+    /// Keys reserved for quitting or unconditional navigation (contracts/keys.md).
+    pub fn is_fixed_reserved(&self) -> bool {
+        if self.ctrl && !self.alt && !self.shift && self.code == "c" {
+            return true;
+        }
+        if !self.ctrl && !self.alt && !self.shift {
+            return matches!(
+                self.code.as_str(),
+                "esc"
+                    | "up"
+                    | "down"
+                    | "left"
+                    | "right"
+                    | "home"
+                    | "end"
+                    | "pageup"
+                    | "pagedown"
+                    | "backspace"
+                    | "delete"
+                    | "insert"
+            );
+        }
+        self.code == "esc" && !self.ctrl && !self.alt
     }
 }
 
@@ -716,22 +746,73 @@ impl Config {
                         });
                     }
                 }
-                "keys" => r.section(section, value, |r, key, v| {
-                    let action = Action::ALL.into_iter().find(|a| a.config_key() == key)?;
-                    let spec = r.string(v).and_then(|s| KeySpec::parse(&s))?;
-                    if spec.is_printable_without_modifier() {
-                        // Known key, valid value, but not allowed: own warning, default kept.
-                        r.warn(
-                            Text::new("config-typed-key")
-                                .arg("path", format!("keys.{key}"))
-                                .arg("key", spec.to_string())
-                                .arg("default", cfg.keys.get(action).to_string()),
-                        );
-                        return Some(());
+                "keys" => {
+                    let mut explicit: Vec<(Action, KeySpec)> = Vec::new();
+                    r.section(section, value, |r, key, v| {
+                        let action = Action::ALL.into_iter().find(|a| a.config_key() == key)?;
+                        let spec = r.string(v).and_then(|s| KeySpec::parse(&s))?;
+                        if spec.is_printable_without_modifier() {
+                            // Known key, valid value, but not allowed: own warning, default kept.
+                            r.warn(
+                                Text::new("config-typed-key")
+                                    .arg("path", format!("keys.{key}"))
+                                    .arg("key", spec.to_string())
+                                    .arg("default", cfg.keys.get(action).to_string()),
+                            );
+                            return Some(());
+                        }
+                        if spec.is_fixed_reserved() {
+                            r.warn(
+                                Text::new("config-fixed-key")
+                                    .arg("path", format!("keys.{key}"))
+                                    .arg("key", spec.to_string())
+                                    .arg("default", cfg.keys.get(action).to_string()),
+                            );
+                            return Some(());
+                        }
+                        explicit.push((action, spec));
+                        Some(())
+                    });
+                    // Sort by `Action::ALL` declaration order so duplicate-key precedence does not
+                    // depend on TOML's alphabetical BTreeMap iteration.
+                    explicit.sort_by_key(|(a, _)| *a);
+                    // First validate duplicates among explicitly configured bindings (allowing
+                    // intentional swaps between two explicitly configured actions), then reject
+                    // collisions against untouched defaults.
+                    let explicit_actions: std::collections::HashSet<Action> =
+                        explicit.iter().map(|(a, _)| *a).collect();
+                    let mut taken_explicit: HashMap<KeySpec, Action> = HashMap::new();
+                    let mut accepted: Vec<(Action, KeySpec)> = Vec::new();
+                    for (action, spec) in explicit {
+                        if let Some(other) = taken_explicit.get(&spec) {
+                            r.warn(
+                                Text::new("config-duplicate-key")
+                                    .arg("path", format!("keys.{}", action.config_key()))
+                                    .arg("key", spec.to_string())
+                                    .arg("other", format!("keys.{}", other.config_key()))
+                                    .arg("default", cfg.keys.get(action).to_string()),
+                            );
+                            continue;
+                        }
+                        if let Some(untouched) = Action::ALL.into_iter().find(|other| {
+                            !explicit_actions.contains(other) && cfg.keys.get(*other) == &spec
+                        }) {
+                            r.warn(
+                                Text::new("config-duplicate-key")
+                                    .arg("path", format!("keys.{}", action.config_key()))
+                                    .arg("key", spec.to_string())
+                                    .arg("other", format!("keys.{}", untouched.config_key()))
+                                    .arg("default", cfg.keys.get(action).to_string()),
+                            );
+                            continue;
+                        }
+                        taken_explicit.insert(spec.clone(), action);
+                        accepted.push((action, spec));
                     }
-                    cfg.keys.0.insert(action, spec);
-                    Some(())
-                }),
+                    for (action, spec) in accepted {
+                        cfg.keys.0.insert(action, spec);
+                    }
+                }
                 "relay" => r.section(section, value, |r, key, v| match key {
                     "extra_secret_patterns" => {
                         let list = v.as_array()?;

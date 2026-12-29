@@ -11,6 +11,16 @@ pub fn width(s: &str) -> usize {
     UnicodeWidthStr::width(s)
 }
 
+/// Iterates over extended grapheme clusters in `s`.
+pub fn graphemes(s: &str) -> impl DoubleEndedIterator<Item = &str> {
+    s.graphemes(true)
+}
+
+/// Iterates over `(byte_index, grapheme)` pairs in `s`.
+pub fn grapheme_indices(s: &str) -> impl DoubleEndedIterator<Item = (usize, &str)> {
+    s.grapheme_indices(true)
+}
+
 /// Cuts `s` to at most `max` cells on grapheme boundaries, ending with `…` when something was
 /// cut and the ellipsis still fits.
 pub fn truncate(s: &str, max: usize) -> String {

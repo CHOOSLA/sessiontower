@@ -2,6 +2,7 @@ mod app;
 mod art;
 mod bench;
 pub(crate) mod list;
+mod markdown;
 mod memory;
 mod osc;
 mod picker;
@@ -12,6 +13,7 @@ pub(crate) use app::Outcome;
 
 use crate::cmd::{Context, new, relay, resume};
 use crossterm::{
+    event::{DisableMouseCapture, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -24,7 +26,7 @@ use std::{
     time::Instant,
 };
 
-pub(crate) fn run(ctx: &Context, script: Option<&Path>, started: Instant) -> ExitCode {
+pub(crate) fn run(ctx: &mut Context, script: Option<&Path>, started: Instant) -> ExitCode {
     if ctx.agents.is_empty() {
         return ctx.error(9, "no_agents", &ctx.lang.t("tui-no-agents"), false);
     }
@@ -82,23 +84,41 @@ pub(crate) fn run(ctx: &Context, script: Option<&Path>, started: Instant) -> Exi
     }
 }
 
-fn interactive(ctx: &Context, started: Instant) -> io::Result<app::Outcome> {
+fn interactive(ctx: &mut Context, started: Instant) -> io::Result<app::Outcome> {
     enable_raw_mode()?;
-    let _restore = RestoreTerminal;
+    let mouse_captured = std::rc::Rc::new(std::cell::Cell::new(false));
+    let _restore = RestoreTerminal {
+        mouse_captured: std::rc::Rc::clone(&mouse_captured),
+    };
     execute!(io::stdout(), EnterAlternateScreen)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     terminal.hide_cursor()?;
-    let mut app = app::App::new(ctx, started);
-    let result = app.interact(&mut terminal);
-    app.save_stats();
+    let (result, lang) = {
+        let mut app = app::App::new(ctx, started);
+        let enable_mouse = std::rc::Rc::clone(&mouse_captured);
+        let result = app.interact(&mut terminal, || {
+            execute!(io::stdout(), EnableMouseCapture)?;
+            enable_mouse.set(true);
+            Ok(())
+        });
+        app.save_stats();
+        (result, app.lang)
+    };
+    // Propagate any in-TUI language switch to subsequent relay/resume commands.
+    ctx.lang = lang;
     result
 }
 
-struct RestoreTerminal;
+struct RestoreTerminal {
+    mouse_captured: std::rc::Rc<std::cell::Cell<bool>>,
+}
 
 impl Drop for RestoreTerminal {
     fn drop(&mut self) {
-        let _ = disable_raw_mode();
+        if self.mouse_captured.get() {
+            let _ = execute!(io::stdout(), DisableMouseCapture);
+        }
         let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+        let _ = disable_raw_mode();
     }
 }

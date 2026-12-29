@@ -31,6 +31,9 @@ pub fn query(wait: Duration) -> Option<Reply> {
     if input_pending()? {
         return None;
     }
+    // Enable virtual-terminal input before writing the query so fast terminals and ConPTY
+    // cannot deliver the reply while the console is still in pre-VT input mode.
+    let _vt_guard = prepare_vt_input()?;
     let mut out = io::stdout();
     out.write_all(QUERY).ok()?;
     out.flush().ok()?;
@@ -89,36 +92,61 @@ pub fn split(bytes: &[u8]) -> Reply {
 }
 
 /// Drops the keys crossterm makes of an OSC answer that came after the wait: Alt+`]` opens it,
-/// Alt+`\` (ST) or Ctrl+G (BEL) closes it. Only armed when the wait ended without an answer.
+/// Alt+`\` (ST) or Ctrl+G (BEL) closes it. Only armed when the wait ended without an answer,
+/// expires after 5 s or 64 swallowed keys, and never swallows Ctrl+C.
 #[derive(Debug, Default)]
 pub struct LateReply {
-    armed: bool,
+    armed_at: Option<Instant>,
     inside: bool,
+    swallowed: usize,
 }
 
 impl LateReply {
+    const TIMEOUT: Duration = Duration::from_secs(5);
+    const MAX_SWALLOWED: usize = 64;
+
     pub fn arm(&mut self) {
-        self.armed = true;
+        self.armed_at = Some(Instant::now());
+        self.inside = false;
+        self.swallowed = 0;
     }
 
     /// True when `key` belongs to a late answer.
     pub fn swallow(&mut self, key: &KeyEvent) -> bool {
-        if !self.armed {
+        let Some(armed_at) = self.armed_at else {
+            return false;
+        };
+        if armed_at.elapsed() >= Self::TIMEOUT {
+            self.armed_at = None;
+            self.inside = false;
+            self.swallowed = 0;
+            return false;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            self.armed_at = None;
+            self.inside = false;
+            self.swallowed = 0;
             return false;
         }
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         if !self.inside {
             if alt && key.code == KeyCode::Char(']') {
                 self.inside = true;
+                self.swallowed = 1;
                 return true;
             }
             return false;
         }
+        self.swallowed += 1;
         let ctrl_g =
             key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('g');
-        if ctrl_g || (alt && key.code == KeyCode::Char('\\')) {
+        if ctrl_g
+            || (alt && key.code == KeyCode::Char('\\'))
+            || self.swallowed >= Self::MAX_SWALLOWED
+        {
             self.inside = false;
-            self.armed = false;
+            self.armed_at = None;
+            self.swallowed = 0;
         }
         true
     }
@@ -152,6 +180,14 @@ fn parse_body(body: &str) -> Option<Rgb> {
     let g = parts.next()??;
     let b = parts.next()??;
     Some(Rgb(r, g, b))
+}
+
+#[cfg(unix)]
+struct VtInputGuard;
+
+#[cfg(unix)]
+fn prepare_vt_input() -> Option<VtInputGuard> {
+    Some(VtInputGuard)
 }
 
 #[cfg(unix)]
@@ -207,6 +243,48 @@ fn read_reply(wait: Duration) -> Vec<u8> {
 }
 
 #[cfg(windows)]
+struct VtInputGuard {
+    input: windows_sys::Win32::Foundation::HANDLE,
+    previous_mode: u32,
+}
+
+#[cfg(windows)]
+impl Drop for VtInputGuard {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Console::SetConsoleMode;
+        // SAFETY: restores the console mode captured for this process's standard input handle.
+        unsafe {
+            SetConsoleMode(self.input, self.previous_mode);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn prepare_vt_input() -> Option<VtInputGuard> {
+    use windows_sys::Win32::System::Console::{
+        ENABLE_VIRTUAL_TERMINAL_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE,
+        SetConsoleMode,
+    };
+    // SAFETY: plain console calls on this process's standard input handle; Drop restores the
+    // previous mode.
+    unsafe {
+        let input = GetStdHandle(STD_INPUT_HANDLE);
+        let mut previous_mode = 0;
+        if GetConsoleMode(input, &mut previous_mode) == 0 {
+            return None;
+        }
+        // Answers arrive as key events only with virtual-terminal input on.
+        if SetConsoleMode(input, previous_mode | ENABLE_VIRTUAL_TERMINAL_INPUT) == 0 {
+            return None;
+        }
+        Some(VtInputGuard {
+            input,
+            previous_mode,
+        })
+    }
+}
+
+#[cfg(windows)]
 fn input_pending() -> Option<bool> {
     use windows_sys::Win32::System::Console::{
         GetConsoleMode, GetStdHandle, INPUT_RECORD, KEY_EVENT, PeekConsoleInputW, STD_INPUT_HANDLE,
@@ -235,20 +313,13 @@ fn input_pending() -> Option<bool> {
 #[cfg(windows)]
 fn read_reply(wait: Duration) -> Vec<u8> {
     use windows_sys::Win32::System::Console::{
-        ENABLE_VIRTUAL_TERMINAL_INPUT, GetConsoleMode, GetStdHandle, INPUT_RECORD, KEY_EVENT,
-        ReadConsoleInputW, STD_INPUT_HANDLE, SetConsoleMode,
+        GetStdHandle, INPUT_RECORD, KEY_EVENT, ReadConsoleInputW, STD_INPUT_HANDLE,
     };
     use windows_sys::Win32::System::Threading::WaitForSingleObject;
-    // SAFETY: plain console calls on this process's standard input handle; the previous mode is
-    // restored before returning.
+    // SAFETY: plain console calls on this process's standard input handle; VtInputGuard already
+    // enabled ENABLE_VIRTUAL_TERMINAL_INPUT and restores it on drop.
     unsafe {
         let input = GetStdHandle(STD_INPUT_HANDLE);
-        let mut mode = 0;
-        if GetConsoleMode(input, &mut mode) == 0 {
-            return Vec::new();
-        }
-        // Answers arrive as key events only with virtual-terminal input on.
-        SetConsoleMode(input, mode | ENABLE_VIRTUAL_TERMINAL_INPUT);
         let deadline = Instant::now() + wait;
         let mut units: Vec<u16> = Vec::new();
         loop {
@@ -277,7 +348,6 @@ fn read_reply(wait: Duration) -> Vec<u8> {
                 }
             }
         }
-        SetConsoleMode(input, mode);
         String::from_utf16_lossy(&units).into_bytes()
     }
 }
@@ -344,5 +414,23 @@ mod tests {
             !late.swallow(&key(']', KeyModifiers::ALT)),
             "disarmed after one answer"
         );
+
+        // Ctrl+C is never swallowed, even inside a late reply.
+        late.arm();
+        assert!(late.swallow(&key(']', KeyModifiers::ALT)));
+        assert!(!late.swallow(&key('c', KeyModifiers::CONTROL)));
+
+        // Unterminated replies disarm after 64 swallowed keys.
+        late.arm();
+        assert!(late.swallow(&key(']', KeyModifiers::ALT)));
+        for _ in 0..63 {
+            assert!(late.swallow(&key('x', KeyModifiers::NONE)));
+        }
+        assert!(!late.swallow(&key('x', KeyModifiers::NONE)));
+
+        // Armed state expires after 5 s.
+        late.arm();
+        late.armed_at = Some(Instant::now() - Duration::from_secs(6));
+        assert!(!late.swallow(&key(']', KeyModifiers::ALT)));
     }
 }

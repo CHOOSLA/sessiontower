@@ -16,9 +16,11 @@ sessiontower search "<words>" --json   # words the user remembers: title, folder
 sessiontower list --json --limit 20    # the most recent sessions, when there is nothing to search for
 ```
 
-Quote the search words as one argument. Both print `{"version":1,"sessions":[...]}`. Each
-session has `agent`, `id`, `title`, `cwd`, `last_at` and `user_turns`. `search` exits 1 when
-nothing matches; then try fewer or other words, or `list`.
+Quote the search words as one argument. Optional `dir:<folder>` and `agent:<name>` tokens
+(both case-insensitive) narrow by folder substring or agent prefix. Both print
+`{"version":1,"sessions":[...]}`. Each session has `agent`, `id`, `title`, `cwd`, `last_at`
+and `user_turns`. `search` exits 1 when nothing matches; then try fewer or other words, or
+`list`.
 
 The reference of a session is `<agent>:<id>`, for example `codex:01a119e9-…`. Use the whole id
 as `list` or `search` printed it. If several sessions match, show the user the candidates

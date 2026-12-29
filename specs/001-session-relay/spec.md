@@ -277,7 +277,13 @@ topic; confirm it is found and its transcript is read.
   list MUST show the line of the message containing the most of those words, so the user sees
   why it matched.
 - **FR-004**: System MUST show a preview of the selected session: title, start–end time, user
-  turn count, working folder, and the last exchanges (default 8) with speaker labels.
+  turn count, working folder, and the last exchanges (default 8) with speaker labels. In the
+  full-screen interface, the preview starts at the latest message, formats message structure
+  and code blocks cleanly within the SC-002 preview budgets, keeps the active speaker label
+  visible while scrolling mid-turn, indicates when earlier turns are omitted or capped, and
+  lets users scroll into earlier turns by keyboard or mouse wheel without losing list
+  selection. When a filter yields zero matches, the preview panel MUST still render its
+  bordered frame with an empty-state message.
 - **FR-005**: Users MUST be able to resume the selected session in its original agent and
   folder with one key.
 - **FR-006**: Users MUST be able to start a new session of any installed agent in the current
@@ -306,8 +312,10 @@ topic; confirm it is found and its transcript is read.
   order, with each tool call reduced to one line naming the tool and its target, and without
   compaction summaries, duplicated records or sub-agent transcripts.
 - **FR-017**: Users MUST be able to toggle with one key between all sessions and only sessions
-  whose folder is the current folder, and to narrow by folder by typing `dir:<text>` in the
-  filter. The toggle state MUST be visible on screen.
+  whose folder is the current folder, to narrow by folder by typing `dir:<text>` (case-insensitive)
+  in the filter, and to narrow by agent via `agent:<prefix>` (case-insensitive) or the
+  full-screen interface's agent filter controls. Active scope and agent filter states MUST be
+  visible on screen.
 - **FR-018**: Every output of the tool that another program or agent can read — the relay
   transcript, the relay opening message (including the session title), and all
   machine-readable list, search and show output — MUST replace common secret formats (API keys,
@@ -317,8 +325,10 @@ topic; confirm it is found and its transcript is read.
   keystroke to the relay (SC-003).
 - **FR-019**: All user-facing text, including the relay opening message, MUST be shown in the
   language chosen from the operating system's language setting, falling back to English when
-  that language is not available, and MUST be overridable in config. v1 MUST ship English and
-  Korean; adding a language MUST require only one new translation file.
+  that language is not available, and MUST be overridable in config. In the full-screen
+  interface, users MUST also be able to cycle across shipped languages for the current run
+  without modifying config. v1 MUST ship English and Korean; adding a language MUST require
+  only one new translation file.
 - **FR-020**: The list, preview and picker MUST lay out text by its displayed width, so that
   titles and messages in wide scripts (Korean, Japanese, Chinese) and emoji never misalign
   columns or get cut mid-character.

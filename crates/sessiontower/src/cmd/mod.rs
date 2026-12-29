@@ -155,12 +155,12 @@ pub(crate) fn refresh_index(
 }
 
 pub fn run(cli: Cli, started: Instant) -> ExitCode {
-    let context = Context::new(&cli.global);
+    let mut context = Context::new(&cli.global);
     if cli.bench.is_some() && cli.command.is_some() {
         return context.error(2, "usage", &context.lang.t("bench-with-command"), false);
     }
     match cli.command {
-        None => crate::tui::run(&context, cli.bench.as_deref(), started),
+        None => crate::tui::run(&mut context, cli.bench.as_deref(), started),
         Some(Command::List {
             agents,
             limit,

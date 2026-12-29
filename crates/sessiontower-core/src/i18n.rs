@@ -108,6 +108,18 @@ impl I18n {
         &self.lang
     }
 
+    /// Advances to the next shipped language tag and returns a bundle for it.
+    pub fn next_language(&self) -> I18n {
+        if SHIPPED.is_empty() {
+            return I18n::new("en");
+        }
+        let next = SHIPPED
+            .iter()
+            .position(|(tag, _)| *tag == self.lang)
+            .map_or(0, |idx| (idx + 1) % SHIPPED.len());
+        I18n::new(SHIPPED[next].0)
+    }
+
     fn format_in(
         b: &FluentBundle<FluentResource>,
         key: &str,
@@ -222,6 +234,11 @@ pub fn shipped() -> &'static [(&'static str, &'static str)] {
     SHIPPED
 }
 
+/// Every shipped primary language tag in embedded order.
+pub fn shipped_languages() -> Vec<&'static str> {
+    SHIPPED.iter().map(|(lang, _)| *lang).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,5 +291,15 @@ mod tests {
     #[test]
     fn keys_are_listed() {
         assert_eq!(keys_of(EN), vec!["hello", "only-en"]);
+    }
+
+    #[test]
+    fn next_language_cycles_shipped_languages() {
+        let langs = shipped_languages();
+        assert!(langs.contains(&"en") && langs.contains(&"ko"));
+        let en = I18n::new("en");
+        let ko = en.next_language();
+        assert_eq!(ko.lang(), "ko");
+        assert_eq!(ko.next_language().lang(), "en");
     }
 }

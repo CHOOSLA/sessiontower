@@ -68,7 +68,27 @@ Identity across refreshes: `(agent, id)`. The list keeps the selection on this k
 |-------|------|-------|
 | header | string | agent, title, time span, turns, short id, cwd |
 | tail | Vec<Turn> | last N turns (default 8) |
-| text | string | rendered, ≤ 1,200 chars per turn; preview pane only |
+| text | string | rendered, <= 1,200 chars per turn; CLI `show --brief` and Stage 1 TUI preview |
+| truncated_older | bool | true when `read_tail` stopped before the start of the transcript (never inferred from `user_turns`) |
+
+## PreviewWindow
+
+In-memory only (read-only, unpersisted, built by `sessiontower_core::window::read_window`
+outside the `BRIEF` and `PARSER` fingerprint closures).
+
+| Field | Type | Notes |
+|-------|------|-------|
+| turns | Vec<Turn> | newest turns in forward order, capped at `MAX_WINDOW_TURNS = 300` and `MAX_WINDOW_BYTES = 192 * 1024` |
+| per-turn cap | limit | `MAX_WINDOW_TURN_CHARS = 8_000` chars and `MAX_WINDOW_TURN_BYTES = 20 * 1024` bytes (UTF-8 char-boundary floor), guaranteeing at least 8 full Korean/CJK turns (`8 * 20 KiB = 160 KiB <= 192 KiB`) |
+| truncated_older | bool | true when earlier turns exist before the window start |
+| transcript_bytes | u64 | source transcript file size |
+| bytes_read | u64 | bytes scanned during the backward read (plus replay scan when triggered) |
+
+In the TUI preview pane, display is two-stage and anchored bottom-first (newest line at the
+bottom, `scroll_from_bottom = 0`): Stage 1 renders the cached 8-turn brief immediately with
+zero-dependency Markdown and code-block styling (plus a clipped notice when `truncated_older`
+is true); Stage 2 loads a `PreviewWindow` in a background thread when the user scrolls up or
+focuses `Preview`, keeping idle RSS safely under 30 MB (research R18).
 
 ## Transcript (relay / `show --transcript`)
 
@@ -90,9 +110,10 @@ The same masker applies to every machine-readable output and the opening message
 | score | i64 | fuzzy score of words matched in title/folder/agent; sessions needing messages rank below sessions matched by fields alone, then by recency |
 | via_message | string? | line of the user message containing the most message-matched words; set when any word matched only through messages |
 
-Query grammar: whitespace-separated words; `dir:<text>` narrows by folder substring; every
-other word must match in a field (fuzzy) or in any user message (substring) — different words
-may match different messages (FR-003, research R13, R14).
+Query grammar: whitespace-separated words; `dir:<text>` narrows by folder substring and
+`agent:<prefix>` narrows by agent id or display-name prefix (both case-insensitive); every
+other word must match in a field (fuzzy) or in any user message (substring), and different
+words may match different messages (FR-003, FR-017, research R13, R14).
 
 ## ListScope
 
@@ -140,6 +161,8 @@ re-derives those fields for the affected entries without re-parsing the transcri
 `cache_dir/brief/<hash(agent,path,size,mtime,title)>.txt` stores the default eight cleaned
 turns as JSON. The header and locale-specific rendering are generated from the current session.
 Writes and least-recently-used pruning to 50 MB are serialized by `brief/prune.lock`.
+`window.rs` lives outside the `BRIEF` fingerprint closure so Stage 2 changes do not invalidate
+persisted Stage 1 briefs.
 
 ## Agent-specific title cache (persisted)
 

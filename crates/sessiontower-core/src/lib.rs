@@ -29,3 +29,5 @@ pub mod state;
 pub mod text;
 #[cfg(not(outside_closure = "transcript"))]
 pub mod transcript;
+#[cfg(not(outside_closure = "window"))]
+pub mod window;

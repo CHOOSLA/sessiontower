@@ -25,14 +25,20 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
 3. **TUI budget** — run `sessiontower` twice on the 1,000-session corpus; after the second run
    `doctor --json` shows `last_launch.first_frame_ms` ≤ 50. (SC-001, Constitution IV)
 4. **Filter + preview** — type part of a known title; the session is selected; its preview
-   shows the same last exchanges as `sessiontower show <ref> --brief --json` (`tail`). Narrow the
-   terminal to 70 columns and press Ctrl+T twice: the preview hides and comes back with the
-   same session selected. Then type two words you
-   wrote in two different messages of a session whose title contains neither: that session
-   appears with a matching message line under it; `sessiontower search "<words>" --json` returns
-   it with `via_message` set. Select a session whose transcript is about 25 MB for the first
-   time, then move away and back to it: `doctor --json` shows `preview_first_max_ms` ≤ 300
-   (with `preview_first_bytes` ≈ 25 MB) and `preview_cached_max_ms` ≤ 30.
+   shows the same last exchanges as `sessiontower show <ref> --brief --json` (`tail`),
+   anchored bottom-first with Markdown/code-block formatting and a clipped/capped notice
+   (showing the full `<agent>:<full-id>` reference) when earlier turns exist. Roll the mouse
+   wheel over the right preview without clicking (or press `Ctrl+R` and use
+   `↑`/`↓`/`PgUp`/`PgDn`/`Home`/`End`): earlier turns load in the background (Stage 2 window
+   up to 300 turns / 192 KiB) and scrolling stays smooth without losing list selection. Click the search box (or press
+   `Esc` in preview focus) to resume typing. Narrow the terminal to 70 columns and press
+   `Ctrl+T` twice: the preview hides and comes back with the same session selected. Filter to
+   zero matches: the bordered preview panel still renders its empty-state message. Then type
+   two words you wrote in two different messages of a session whose title contains neither:
+   that session appears with a matching message line under it; `sessiontower search "<words>" --json`
+   returns it with `via_message` set. Select a session whose transcript is about 25 MB for the
+   first time, then move away and back to it: `doctor --json` shows `preview_first_max_ms` <= 300
+   (with `preview_first_bytes` approx. 25 MB) and `preview_cached_max_ms` <= 30.
    (FR-003, FR-004, FR-010, SC-002)
 5. **Resume** — Enter on a Codex session: Codex opens that session in its folder. Repeat with a
    Claude session whose recorded folder was deleted: it opens from home, resumes, and the user
@@ -71,10 +77,12 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
    packet belongs to the `sessiontower` process. (FR-011)
 10. **Drift** — corrupt one record type in a fixture; `cargo test` fails with the adapter
     and record named; listing the same data still succeeds with `warnings: 1`. (Constitution III)
-11. **Folder scope** — open the TUI from a project folder: sessions of every folder are listed,
-    newest first. Press Ctrl+D: only that folder's sessions remain and the header shows it;
-    press again: all return with the same session selected. Typing `dir:<part>` narrows by
-    folder. (FR-002, FR-017)
+11. **Folder scope and agent filter** — open the TUI from a project folder: sessions of every
+    folder are listed, newest first. Press Ctrl+D (or click the scope pill): only that
+    folder's sessions remain and the filter bar shows it; press again: all return with the
+    same session selected. Typing `dir:<part>` (case-insensitive) narrows by folder, and
+    `agent:<prefix>` (case-insensitive) or `Ctrl+A` / agent filter tabs narrows by agent
+    (clicking the active agent tab resets to `All`). (FR-002, FR-017)
 12. **Optional skill** — `sessiontower skill install --agent codex`; in Codex ask for "the
     Claude session about <topic>": Codex finds it with `search --json` and reads it with
     `show --transcript`. Relay (scenario 6) behaves the same with or without the skill. Edit
@@ -85,13 +93,16 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
     `list --json`, in `relay --print`, and `search --json` masks `via_message`. In the TUI, the
     picker shows the "will read this conversation" line and relaying still takes ≤ 3 keys.
     The source transcript file's hash is unchanged. (FR-018, SC-003, SC-007)
-14. **Language** — set the language to Korean as described below: list, preview, picker and the
-    relay opening message (`relay --print`) contain no English UI text; Korean and emoji
-    titles stay aligned in their columns. Choose German the same way (or `--lang de`): everything is English.
-    `show --transcript` page markers and the footer command are identical to the English run.
-    Remove one key from `ko.ftl`: only that string appears in English, and CI reports it.
-    Set the language by OS: Linux `LANG`/`LC_ALL`; macOS the system language (System Settings ›
-    Language & Region); Windows the display language; or `--lang` anywhere. (FR-019, FR-020, SC-008)
+14. **Language** — set the language to Korean as described below: list (including `"23시간 전"`
+    without truncation even at 100 columns, and the `"한글"` badge), preview, picker and the
+    relay opening message (`relay --print`) contain no English UI text; Korean and emoji titles
+    stay aligned in their columns. Press `Ctrl+L` (or click the language badge) in the TUI to
+    Korean and English live for that run without changing `config.toml`. Choose German the
+    same way (or `--lang de`): everything is English. `show --transcript` page markers and the
+    footer command are identical to the English run. Remove one key from `ko.ftl`: only that
+    string appears in English, and CI reports it. Set the language by OS: Linux `LANG`/`LC_ALL`;
+    macOS the system language (System Settings › Language & Region); Windows the display
+    language; or `--lang` anywhere. (FR-019, FR-020, SC-008)
 15. **Colour** — run with `NO_COLOR=1`; then in a light terminal theme; then in a terminal that
     answers neither OSC 11 nor sets `COLORFGBG`: agents and the selected row are identifiable
     in all three, the last one uses no palette colours (also when it is run right after the
@@ -122,7 +133,8 @@ Proves the spec's user stories end-to-end. Contracts: [cli](contracts/cli.md),
     of the shorter file): the list shows the session once with the "diverged copies" marker,
     resume is refused with the reason and the documented exit code, and neither file is
     changed. (FR-009, Constitution II)
-21. **Memory** — with the 1,000-session corpus, open the list and leave it idle 10 s, then quit:
+21. **Memory** — with the 1,000-session corpus, expand the 25 MiB session into its Stage 2
+    preview window (`Alt+Home`), leave the list idle 5.5 s after loading completes, then quit:
     `doctor --json` shows `last_launch.rss_idle_mb` < 30. (SC-005)
 22. **Config overrides** — in a terminal whose background is detected, set a different glyph,
     colour, `start` and `resume` command for Codex in `config.toml`: the list and picker show

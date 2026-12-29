@@ -81,3 +81,26 @@ fn preview_uses_the_line_matching_the_most_message_words() {
     );
     assert_eq!(hits[0].via_message, Some("XYLOPHONE and zebra"));
 }
+
+#[test]
+fn agent_prefix_filters_by_id_or_display_name_and_is_excluded_from_terms() {
+    let mut claude = row("c1", "login flow", 3, &[]);
+    claude.agent = AgentId::Claude;
+    let mut codex = row("x1", "login flow", 2, &[]);
+    codex.agent = AgentId::Codex;
+    let mut agy = row("a1", "login flow", 1, &[]);
+    agy.agent = AgentId::Agy;
+    let sessions = [claude, codex, agy];
+
+    let q = Query::parse("agent:co login");
+    assert_eq!(q.terms(), ["login"]);
+    let hits = search(&sessions, &q, &ListScope::All);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].session.id, "x1");
+
+    let q_display = Query::parse("AGENT:antigravity DIR:relay");
+    assert!(q_display.terms().is_empty());
+    let hits = search(&sessions, &q_display, &ListScope::All);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].session.id, "a1");
+}

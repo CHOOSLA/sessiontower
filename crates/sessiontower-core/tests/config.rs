@@ -273,3 +273,37 @@ fn windows_which_skips_files_without_an_extension() {
         .with_var("PATHEXT", ".EXE;.CMD");
     assert_eq!(env.which("codex"), Some(dir.path().join("codex.cmd")));
 }
+
+#[test]
+fn key_bindings_canonicalize_backtab_and_reject_fixed_or_duplicate_keys() {
+    use sessiontower_core::config::KeySpec;
+    assert_eq!(KeySpec::parse("shift-tab"), KeySpec::parse("backtab"));
+    assert_eq!(KeySpec::parse("shift-backtab"), KeySpec::parse("backtab"));
+    assert!(!KeySpec::parse("backtab").unwrap().shift);
+
+    // Fixed reserved keys are rejected with defaults kept.
+    let cfg =
+        Config::parse("[keys]\nrelay = \"esc\"\nresume = \"ctrl-c\"\nfolder_toggle = \"up\"\n");
+    assert_eq!(cfg.keys.get(Action::Relay).to_string(), "tab");
+    assert_eq!(cfg.keys.get(Action::Resume).to_string(), "enter");
+    assert_eq!(cfg.keys.get(Action::FolderToggle).to_string(), "ctrl-d");
+    assert_eq!(cfg.warnings.len(), 3, "{:?}", cfg.warnings);
+
+    // Duplicate explicit bindings reject the second.
+    let cfg = Config::parse("[keys]\nrelay = \"ctrl-r\"\nnew_session = \"ctrl-r\"\n");
+    assert_eq!(cfg.keys.get(Action::Relay).to_string(), "ctrl-r");
+    assert_eq!(cfg.keys.get(Action::NewSession).to_string(), "ctrl-o");
+    assert_eq!(cfg.warnings.len(), 1, "{:?}", cfg.warnings);
+
+    // Colliding with an untouched default is rejected.
+    let cfg = Config::parse("[keys]\nrelay = \"ctrl-d\"\n");
+    assert_eq!(cfg.keys.get(Action::Relay).to_string(), "tab");
+    assert_eq!(cfg.keys.get(Action::FolderToggle).to_string(), "ctrl-d");
+    assert_eq!(cfg.warnings.len(), 1, "{:?}", cfg.warnings);
+
+    // Swapping two explicitly bound actions is allowed.
+    let cfg = Config::parse("[keys]\nresume = \"tab\"\nrelay = \"enter\"\n");
+    assert_eq!(cfg.keys.get(Action::Resume).to_string(), "tab");
+    assert_eq!(cfg.keys.get(Action::Relay).to_string(), "enter");
+    assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+}

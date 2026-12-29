@@ -14,6 +14,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::OnceLock,
     time::SystemTime,
 };
 
@@ -102,6 +103,7 @@ pub fn header(session: &Session, lang: &I18n, mask: Option<&Masker>) -> String {
 
 pub struct Tail {
     pub turns: Vec<Turn>,
+    pub truncated_older: bool,
     pub transcript_bytes: u64,
     pub bytes_read: u64,
 }
@@ -123,6 +125,7 @@ pub fn read_tail(
     let mut keys = HashSet::new();
     let mut prefix_end = 0;
     let mut replay = false;
+    let mut truncated_older = false;
     if limit > 0 {
         'records: while let Some((offset, line)) = lines.next_line()? {
             if (skip_identical && raw == line) || line.iter().all(u8::is_ascii_whitespace) {
@@ -134,14 +137,13 @@ pub fn read_tail(
                 continue;
             };
             skip_identical = record.key.is_some() || record.turns.len() <= 1;
-            if let Some(key) = record.key {
-                if keys.contains(&key) {
-                    replay = true;
-                    break;
-                }
-                if !record.turns.is_empty() {
-                    keys.insert(key);
-                }
+            let mut record_key = record.key;
+            let mut inserted_key = false;
+            if let Some(ref key) = record_key
+                && keys.contains(key)
+            {
+                replay = true;
+                break;
             }
             for mut turn in record.turns.into_iter().rev() {
                 if turn.text.trim().is_empty() {
@@ -157,9 +159,16 @@ pub fn read_tail(
                         last.text = clip(turn.role, &turn.text, mask);
                         previous = Some((turn.role, turn.text));
                     }
+                    if !inserted_key {
+                        if let Some(key) = record_key.take() {
+                            keys.insert(key);
+                        }
+                        inserted_key = true;
+                    }
                     continue;
                 }
                 if turns.len() == limit {
+                    truncated_older = true;
                     prefix_end = offset;
                     break 'records;
                 }
@@ -167,6 +176,12 @@ pub fn read_tail(
                 turn.text = clip(turn.role, &text, mask);
                 previous = Some((turn.role, text));
                 turns.push(turn);
+                if !inserted_key {
+                    if let Some(key) = record_key.take() {
+                        keys.insert(key);
+                    }
+                    inserted_key = true;
+                }
             }
         }
     }
@@ -180,9 +195,15 @@ pub fn read_tail(
         // An earlier instance of a reused UUID controls forward transcript order.
         // Delegate exceptional replays to that same parser.
         let mut latest = VecDeque::new();
+        truncated_older = false;
         adapter.visit_turns(path, &mut |turn| {
+            if limit == 0 {
+                truncated_older = true;
+                return;
+            }
             if latest.len() == limit {
                 latest.pop_front();
+                truncated_older = true;
             }
             latest.push_back(turn);
         })?;
@@ -196,6 +217,7 @@ pub fn read_tail(
     }
     Ok(Tail {
         turns,
+        truncated_older,
         transcript_bytes: size,
         bytes_read,
     })
@@ -213,21 +235,17 @@ fn clip(role: Role, text: &str, mask: Option<&Masker>) -> String {
     }
 }
 
-fn prefix_replays(
+pub(crate) fn prefix_replays(
     file: &mut File,
     end: u64,
     adapter: &dyn Adapter,
     keys: &HashSet<String>,
 ) -> io::Result<(bool, u64)> {
-    let needles = keys
-        .iter()
-        .map(|key| regex::escape(&serde_json::to_string(key).expect("string serializes")))
-        .collect::<Vec<_>>()
-        .join("|");
-    // Escaped JSON spellings of a record key can differ from canonical serialization.
-    let Ok(prefilter) = regex::bytes::Regex::new(&format!(r"(?:{needles})|\\[u/]")) else {
-        return Ok((true, 0));
-    };
+    // Only Claude records populate `TurnRecord.key` from the JSON `uuid` field.
+    static UUID_FIELD: OnceLock<regex::bytes::Regex> = OnceLock::new();
+    let re = UUID_FIELD.get_or_init(|| {
+        regex::bytes::Regex::new(r#""uuid"\s*:\s*""#).expect("valid static uuid field regex")
+    });
     file.rewind()?;
     let mut reader = BufReader::new(file.take(end));
     let mut line = Vec::new();
@@ -239,7 +257,47 @@ fn prefix_replays(
             return Ok((false, checked));
         }
         checked += n as u64;
-        if prefilter.is_match(&line)
+        let mut offset = 0usize;
+        let mut candidate = false;
+        while let Some(m) = re.find(&line[offset..]) {
+            let abs_start = offset + m.start();
+            let abs_end = offset + m.end();
+            // Skip escaped occurrences embedded inside string literals.
+            if abs_start > 0 && line[abs_start - 1] == b'\\' {
+                offset = abs_end;
+                continue;
+            }
+            let rest = &line[abs_end..];
+            let mut saw_backslash = false;
+            let mut closed = None;
+            for (i, &b) in rest.iter().enumerate() {
+                if b == b'\\' {
+                    saw_backslash = true;
+                    break;
+                }
+                if b == b'"' {
+                    closed = Some(&rest[..i]);
+                    break;
+                }
+            }
+            if saw_backslash {
+                candidate = true;
+                break;
+            }
+            if let Some(raw_val) = closed {
+                if std::str::from_utf8(raw_val)
+                    .ok()
+                    .is_some_and(|val| keys.contains(val))
+                {
+                    candidate = true;
+                    break;
+                }
+                offset = abs_end + raw_val.len() + 1;
+            } else {
+                break;
+            }
+        }
+        if candidate
             && let Ok(record) = adapter.turn_record(&line)
             && record.key.is_some_and(|key| keys.contains(&key))
         {
@@ -248,16 +306,16 @@ fn prefix_replays(
     }
 }
 
-struct ReverseLines {
-    file: File,
-    start: u64,
+pub(crate) struct ReverseLines {
+    pub(crate) file: File,
+    pub(crate) start: u64,
     block: Vec<u8>,
     end: usize,
     partial: bool,
 }
 
 impl ReverseLines {
-    fn open(path: &Path) -> io::Result<Self> {
+    pub(crate) fn open(path: &Path) -> io::Result<Self> {
         let file = File::open(path)?;
         let start = file.metadata()?.len();
         Ok(Self {
@@ -269,7 +327,7 @@ impl ReverseLines {
         })
     }
 
-    fn next_line(&mut self) -> io::Result<Option<(u64, Vec<u8>)>> {
+    pub(crate) fn next_line(&mut self) -> io::Result<Option<(u64, Vec<u8>)>> {
         let mut reversed = Vec::new();
         loop {
             if self.end == 0 {

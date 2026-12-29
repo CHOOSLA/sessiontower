@@ -7,7 +7,9 @@ Every key is optional; absent file = defaults.
 ```toml
 [ui]
 language = "auto"        # auto = OS setting; or a tag like "en", "ko" (UI and relay message);
-                         # a tag with no translation gives English and a doctor warning
+                         # a tag with no translation gives English and a doctor warning.
+                         # In the TUI, Ctrl+L or clicking the language badge cycles shipped
+                         # locales for that run only (config.toml is never modified).
 theme = "auto"           # auto | dark | light (auto asks the terminal for its background on every
                          # launch; dark/light declare it, and the palette is checked against black/white)
 screen_reader = false    # plain line-by-line front-end; implies reduce_motion
@@ -39,7 +41,12 @@ art = "~/my-art/agy.frames"   # user-supplied frames file or .svg outline
 # root = "~/.gemini/antigravity-cli"   # Antigravity has no location variable; this key is the only override
 # skills = "~/.gemini/config/skills"   # skill folder for `skill install`; Claude Code and Codex default to <home>/skills
 
-[keys]                       # defaults and meanings: contracts/keys.md
+[keys]                       # defaults, precedence and mouse rules: contracts/keys.md
+                             # Rebound actions win over secondary built-in shortcuts (Ctrl+R,
+                             # Ctrl+L, Ctrl+A, Ctrl+N/P/J/K/W, Ctrl+/) in both List and Preview focus.
+                             # `shift-tab` and `backtab` normalize to `backtab`.
+                             # Fixed keys (esc, ctrl-c, unmodified navigation/backspace) and
+                             # duplicate bindings are ignored with a doctor warning.
 resume = "enter"
 relay = "tab"
 new_session = "ctrl-o"

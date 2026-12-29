@@ -152,3 +152,111 @@ fn cache_prunes_the_oldest_owned_entry_and_leaves_other_files() {
     assert_eq!(fs::read(note).unwrap(), b"not a preview entry");
     assert_eq!(cache.get(&key).unwrap(), []);
 }
+
+#[test]
+fn window_keeps_eight_long_korean_turns_within_byte_budget() {
+    use sessiontower_core::window::{WindowLimits, read_window};
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let long_ko = "가".repeat(9_000);
+    for i in 0..10 {
+        writeln!(
+            file,
+            r#"{{"type":"user","message":{{"content":"{i} {long_ko}"}}}}"#
+        )
+        .unwrap();
+    }
+    let window = read_window(AgentId::Claude, file.path(), WindowLimits::default(), None).unwrap();
+    assert!(window.turns.len() >= 8, "got {} turns", window.turns.len());
+    assert!(window.truncated_older);
+    let total_bytes: usize = window.turns.iter().map(|t| t.text.len()).sum();
+    assert!(total_bytes <= WindowLimits::default().total_bytes);
+    for turn in &window.turns {
+        assert!(turn.text.len() <= WindowLimits::default().turn_bytes);
+        assert!(turn.text.chars().count() <= WindowLimits::default().turn_chars);
+    }
+    assert!(window.turns.last().unwrap().text.starts_with("9 "));
+}
+
+#[test]
+fn window_handles_escaped_uuid_replay_and_25mb_distinct_uuids() {
+    use sessiontower_core::window::{WindowLimits, read_window};
+    // Escaped replay beyond reverse window
+    let mut replay_file = tempfile::NamedTempFile::new().unwrap();
+    writeln!(
+        replay_file,
+        r#"{{"uuid":"same-record","type":"user","message":{{"content":"original"}}}}"#
+    )
+    .unwrap();
+    for i in 0..100 {
+        writeln!(
+            replay_file,
+            r#"{{"type":"system","content":"{i} {}"}}"#,
+            "x".repeat(1024)
+        )
+        .unwrap();
+    }
+    writeln!(
+        replay_file,
+        r#"{{"type":"user","message":{{"content":"latest exchange"}}}}"#
+    )
+    .unwrap();
+    writeln!(
+        replay_file,
+        r#"{{"uuid":"same\u002drecord","type":"user","message":{{"content":"replay"}}}}"#
+    )
+    .unwrap();
+    let window = read_window(
+        AgentId::Claude,
+        replay_file.path(),
+        WindowLimits {
+            turns: 1,
+            ..WindowLimits::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(window.turns.len(), 1);
+    assert_eq!(window.turns[0].text, "latest exchange");
+    assert!(window.truncated_older);
+
+    // 25 MB file with distinct UUIDs stays bounded and does not trigger replay
+    let mut large = tempfile::NamedTempFile::new().unwrap();
+    let payload = "y".repeat(4096);
+    for i in 0..6100 {
+        writeln!(
+            large,
+            r#"{{"uuid":"u-{i}","type":"assistant","message":{{"content":[{{"type":"text","text":"{i} {payload}"}}]}}}}"#
+        )
+        .unwrap();
+    }
+    let window = read_window(AgentId::Claude, large.path(), WindowLimits::default(), None).unwrap();
+    assert!(window.truncated_older);
+    assert!(window.transcript_bytes >= 25_000_000);
+    let total_bytes: usize = window.turns.iter().map(|t| t.text.len()).sum();
+    assert!(total_bytes <= WindowLimits::default().total_bytes);
+    assert!(window.turns.last().unwrap().text.starts_with("6099 "));
+}
+
+#[test]
+fn read_tail_sets_truncated_older_accurately() {
+    let mut exact = tempfile::NamedTempFile::new().unwrap();
+    for i in 0..8 {
+        writeln!(
+            exact,
+            r#"{{"type":"user","message":{{"content":"turn {i}"}}}}"#
+        )
+        .unwrap();
+    }
+    let tail = read_tail(AgentId::Claude, exact.path(), 8, None).unwrap();
+    assert_eq!(tail.turns.len(), 8);
+    assert!(!tail.truncated_older);
+
+    writeln!(
+        exact,
+        r#"{{"type":"user","message":{{"content":"turn 8"}}}}"#
+    )
+    .unwrap();
+    let tail = read_tail(AgentId::Claude, exact.path(), 8, None).unwrap();
+    assert_eq!(tail.turns.len(), 8);
+    assert!(tail.truncated_older);
+}

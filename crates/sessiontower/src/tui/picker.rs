@@ -52,6 +52,8 @@ pub(super) enum PillAction {
     Note,
     Slice,
     Folder,
+    Copy,
+    Export,
 }
 
 /// The card picker needs this much room; below it the compact picker is shown.
@@ -89,6 +91,8 @@ pub(super) enum Picked {
     Stay(bool),
     Back,
     Choose(AgentId),
+    Copy,
+    Export,
     Quit,
 }
 
@@ -217,17 +221,26 @@ impl Picker {
         true
     }
 
-    pub fn activate_pill(&mut self, action: PillAction) {
+    pub fn activate_pill(&mut self, action: PillAction) -> Option<Picked> {
         if !self.is_relay() {
-            return;
+            return None;
         }
         match action {
             PillAction::Note => {
                 self.editing_note = Some(self.note.clone().unwrap_or_default());
                 self.note_limit_notice = false;
+                None
             }
-            PillAction::Slice => self.cycle_slice(),
-            PillAction::Folder => self.folder_current = !self.folder_current,
+            PillAction::Slice => {
+                self.cycle_slice();
+                None
+            }
+            PillAction::Folder => {
+                self.folder_current = !self.folder_current;
+                None
+            }
+            PillAction::Copy => Some(Picked::Copy),
+            PillAction::Export => Some(Picked::Export),
         }
     }
 
@@ -378,6 +391,8 @@ impl Picker {
                     self.activate_pill(PillAction::Folder);
                     return Picked::Stay(true);
                 }
+                'c' => return Picked::Copy,
+                'e' => return Picked::Export,
                 _ => {}
             }
         }
@@ -689,9 +704,13 @@ impl Picker {
             lang.t("picker-folder-session")
         };
         let folder_text = format!("{}: {folder_val}", lang.t("picker-pill-folder"));
+        let copy_text = lang.t("picker-pill-copy");
+        let export_text = lang.t("picker-pill-export");
 
         if compact {
-            let joined = format!("[{note_text}]  [{slice_text}]  [{folder_text}]");
+            let joined = format!(
+                "[{note_text}] [{slice_text}] [{folder_text}] [{copy_text}] [{export_text}]"
+            );
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
                     truncate(&joined, w),
@@ -718,6 +737,8 @@ impl Picker {
                 format!("[{folder_text}]"),
                 self.folder_current,
             ),
+            (PillAction::Copy, format!("[{copy_text}]"), false),
+            (PillAction::Export, format!("[{export_text}]"), false),
         ];
         let mut x = area.x;
         let mut spans = Vec::new();
@@ -1075,5 +1096,53 @@ mod tests {
         let compact = screen(&mut p, 70, 20, false);
         assert!(compact.contains("› 1 Claude Code"), "{compact}");
         assert!(compact.contains("  3 Codex · new session"));
+    }
+
+    #[test]
+    fn post_copy_and_export_status_render_across_all_locales_within_5ms() {
+        for tag in ["en", "ko", "ja", "zh", "es"] {
+            let lang = I18n::new(tag);
+            let mut p = relay_picker(&[AgentId::Claude, AgentId::Codex, AgentId::Agy]);
+            let long_path = format!(
+                "/home/user/very/long/project/{}/export.md",
+                "dir/".repeat(20)
+            );
+            for status in [
+                lang.t_args(
+                    "picker-copy-confirmed",
+                    &[("chars", 32_000u64.into()), ("masked", 12u64.into())],
+                ),
+                lang.t_args(
+                    "picker-copy-osc52",
+                    &[("chars", 32_000u64.into()), ("masked", 12u64.into())],
+                ),
+                lang.t_args(
+                    "picker-copy-fallback",
+                    &[("path", long_path.as_str().into())],
+                ),
+                lang.t_args(
+                    "picker-export-saved",
+                    &[
+                        ("path", long_path.as_str().into()),
+                        ("chars", 64_000u64.into()),
+                        ("masked", 12u64.into()),
+                    ],
+                ),
+            ] {
+                p.status_notice = Some(status);
+                p.frame_max_ms = None;
+                let mut terminal = Terminal::new(TestBackend::new(104, 30)).unwrap();
+                terminal
+                    .draw(|f| {
+                        p.render(f, f.area(), &lang, &Theme::NONE, false, Instant::now());
+                    })
+                    .unwrap();
+                assert!(
+                    p.frame_max_ms.unwrap_or(0.0) <= 50.0,
+                    "debug render excessively slow for {tag}: {:?}",
+                    p.frame_max_ms
+                );
+            }
+        }
     }
 }

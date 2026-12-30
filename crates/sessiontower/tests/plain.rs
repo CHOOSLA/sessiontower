@@ -173,3 +173,29 @@ fn plain_us2_supports_note_slice_and_folder_options_before_choosing_agent() {
     assert!(res.stdout.contains("d for folder"), "{}", res.stdout);
     assert!(res.stdout.contains("Keep API stable"), "{}", res.stdout);
 }
+
+#[test]
+fn plain_us3_copy_under_ssh_emits_zero_escapes_and_saves_fallback_and_export() {
+    let home = setup();
+    let tools = home.temp.path().join("tools");
+    let out = home
+        .command()
+        .env("PATH", &tools)
+        .env("SSH_TTY", "/dev/pts/1")
+        .args(["--screen-reader", "--after-exit", "close"])
+        .write_stdin("1\nt\nc\ne\nb\nb\nq\n")
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        !stdout.contains(['\u{1b}', '\r']),
+        "zero escapes: {stdout:?}"
+    );
+    assert!(
+        stdout.contains("Clipboard unavailable; saved to"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Saved handoff to"), "{stdout}");
+}

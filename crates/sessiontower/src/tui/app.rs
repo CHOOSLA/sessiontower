@@ -151,7 +151,13 @@ pub(super) struct App<'a> {
     late_reply: osc::LateReply,
     availability: Option<Availability>,
     pending_availability: Option<Receiver<Availability>>,
+    pending_modal_action: Option<Receiver<ModalActionDone>>,
     last_frame: Instant,
+}
+
+struct ModalActionDone {
+    status: String,
+    osc52_seq: Option<Vec<u8>>,
 }
 
 impl<'a> App<'a> {
@@ -189,6 +195,7 @@ impl<'a> App<'a> {
             late_reply: osc::LateReply::default(),
             availability: None,
             pending_availability: None,
+            pending_modal_action: None,
             last_frame: Instant::now(),
         };
         app.has_warnings = app.sessions.iter().any(|session| session.warnings > 0);
@@ -399,6 +406,151 @@ impl<'a> App<'a> {
         Ok(())
     }
 
+    fn spawn_modal_action(&mut self, is_copy: bool) {
+        let Some(picker) = self.picker.as_ref() else {
+            return;
+        };
+        let picker::Mode::Relay { reference, .. } = &picker.mode else {
+            return;
+        };
+        let Some(session) = self
+            .sessions
+            .iter()
+            .find(|s| s.reference() == *reference)
+            .cloned()
+        else {
+            return;
+        };
+        let (opts, anchor) = picker.handoff_options(self.ctx.config.relay.stage_bundle);
+        let extra = self.ctx.config.relay.extra_secret_patterns.clone();
+        let brief_turns = self.ctx.config.relay.brief_turns;
+        let clip_max = self.ctx.config.relay.clipboard_max_chars;
+        let protected = self.ctx.config.protected_paths(&self.ctx.env);
+        let home = self.ctx.env.home.clone();
+        let cur_dir = self.current_dir.clone();
+        let lang_code = self.lang.lang().to_string();
+        let is_tty = std::io::IsTerminal::is_terminal(&std::io::stdout());
+        let is_ssh = std::env::var_os("SSH_TTY").is_some_and(|v| !v.is_empty())
+            || std::env::var_os("SSH_CONNECTION").is_some_and(|v| !v.is_empty());
+        let in_tmux = std::env::var_os("TMUX").is_some_and(|v| !v.is_empty());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let lang = I18n::new(&lang_code);
+            let Ok(masker) = sessiontower_core::mask::Masker::new(&extra) else {
+                let _ = tx.send(ModalActionDone {
+                    status: lang.t("masking-failed"),
+                    osc52_seq: None,
+                });
+                return;
+            };
+            let raw_turns = sessiontower_core::adapters::adapter(session.agent)
+                .turns(&session.transcript)
+                .map(|t| t.turns)
+                .unwrap_or_default();
+            let mut resolved_opts = opts;
+            if let Some(a) = anchor
+                && let Ok(s) = a.resolve(&raw_turns)
+            {
+                resolved_opts.slice = s;
+            }
+            let target_dir = match &resolved_opts.folder_mode {
+                sessiontower_core::handoff::TargetFolderMode::Session => {
+                    session.cwd.as_deref().unwrap_or(home.as_path())
+                }
+                sessiontower_core::handoff::TargetFolderMode::Current => cur_dir.as_path(),
+                sessiontower_core::handoff::TargetFolderMode::Path(p) => p.as_path(),
+            };
+            let target = if is_copy {
+                sessiontower_core::handoff::ExportTarget::Clipboard
+            } else {
+                sessiontower_core::handoff::ExportTarget::File(target_dir.to_path_buf())
+            };
+            let exp = sessiontower_core::handoff::build_handoff_export(
+                &session,
+                &raw_turns,
+                &masker,
+                &resolved_opts,
+                brief_turns,
+                target,
+                clip_max,
+            );
+            if is_copy {
+                if !is_ssh && crate::clipboard::try_native_clipboard(&exp.text) {
+                    let _ = tx.send(ModalActionDone {
+                        status: lang.t_args(
+                            "picker-copy-confirmed",
+                            &[
+                                ("chars", (exp.chars as u64).into()),
+                                ("masked", (exp.masked_secrets as u64).into()),
+                            ],
+                        ),
+                        osc52_seq: None,
+                    });
+                    return;
+                }
+                if is_tty && let Some(seq) = crate::clipboard::format_osc52(&exp.text, in_tmux) {
+                    let _ = tx.send(ModalActionDone {
+                        status: lang.t_args(
+                            "picker-copy-osc52",
+                            &[
+                                ("chars", (exp.chars as u64).into()),
+                                ("masked", (exp.masked_secrets as u64).into()),
+                            ],
+                        ),
+                        osc52_seq: Some(seq),
+                    });
+                    return;
+                }
+                match sessiontower_core::handoff::write_export_auto(
+                    target_dir, &home, &session, &exp.text, &protected,
+                ) {
+                    Ok(path) => {
+                        let _ = tx.send(ModalActionDone {
+                            status: lang.t_args(
+                                "picker-copy-fallback",
+                                &[("path", path.to_string_lossy().into_owned().into())],
+                            ),
+                            osc52_seq: None,
+                        });
+                    }
+                    Err(e) => {
+                        let _ = tx.send(ModalActionDone {
+                            status: lang
+                                .t_args("picker-export-error", &[("detail", e.to_string().into())]),
+                            osc52_seq: None,
+                        });
+                    }
+                }
+            } else {
+                match sessiontower_core::handoff::write_export_auto(
+                    target_dir, &home, &session, &exp.text, &protected,
+                ) {
+                    Ok(path) => {
+                        let _ = tx.send(ModalActionDone {
+                            status: lang.t_args(
+                                "picker-export-saved",
+                                &[
+                                    ("path", path.to_string_lossy().into_owned().into()),
+                                    ("chars", (exp.chars as u64).into()),
+                                    ("masked", (exp.masked_secrets as u64).into()),
+                                ],
+                            ),
+                            osc52_seq: None,
+                        });
+                    }
+                    Err(e) => {
+                        let _ = tx.send(ModalActionDone {
+                            status: lang
+                                .t_args("picker-export-error", &[("detail", e.to_string().into())]),
+                            osc52_seq: None,
+                        });
+                    }
+                }
+            }
+        });
+        self.pending_modal_action = Some(rx);
+    }
+
     pub fn tick<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> io::Result<Option<Outcome>> {
         while let Some(rx) = &self.pending {
             match rx.try_recv() {
@@ -437,8 +589,29 @@ impl<'a> App<'a> {
             self.sampled_idle = true;
         }
         if self.picker.is_some() {
-            let checked = self.update_picker();
-            if checked || (!self.still() && self.last_frame.elapsed() >= ANIMATION_FRAME) {
+            let mut redraw = self.update_picker();
+            if let Some(rx) = &self.pending_modal_action {
+                match rx.try_recv() {
+                    Ok(done) => {
+                        self.pending_modal_action = None;
+                        if let Some(seq) = done.osc52_seq {
+                            use std::io::Write;
+                            let mut out = io::stdout().lock();
+                            let _ = out.write_all(&seq);
+                            let _ = out.flush();
+                        }
+                        if let Some(picker) = self.picker.as_mut() {
+                            picker.status_notice = Some(done.status);
+                        }
+                        redraw = true;
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        self.pending_modal_action = None;
+                    }
+                    Err(TryRecvError::Empty) => {}
+                }
+            }
+            if redraw || (!self.still() && self.last_frame.elapsed() >= ANIMATION_FRAME) {
                 self.draw(terminal)?;
             }
             return Ok(None);
@@ -572,7 +745,11 @@ impl<'a> App<'a> {
                         .find(|(rect, _)| contains(*rect, col, row))
                         .copied()
                     {
-                        picker.activate_pill(action);
+                        match picker.activate_pill(action) {
+                            Some(Picked::Copy) => self.spawn_modal_action(true),
+                            Some(Picked::Export) => self.spawn_modal_action(false),
+                            _ => {}
+                        }
                         return (None, true);
                     }
                     if let Some((_, idx)) = picker
@@ -768,8 +945,17 @@ impl<'a> App<'a> {
             }
             return match picker.key(key, &self.ctx.config.keys, spec.as_ref()) {
                 Picked::Stay(redraw) => (None, redraw),
+                Picked::Copy => {
+                    self.spawn_modal_action(true);
+                    (None, true)
+                }
+                Picked::Export => {
+                    self.spawn_modal_action(false);
+                    (None, true)
+                }
                 Picked::Back => {
                     self.picker = None;
+                    self.pending_modal_action = None;
                     (None, true)
                 }
                 Picked::Quit => (Some(Outcome::Quit), false),

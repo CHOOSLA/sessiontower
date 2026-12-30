@@ -148,8 +148,7 @@ fn act(
                     stage_bundle: ctx.config.relay.stage_bundle,
                     ..Default::default()
                 };
-                if let Some(to) = choose_agent_for_relay(ctx, input, out, session.agent, &mut opts)?
-                {
+                if let Some(to) = choose_agent_for_relay(ctx, input, out, session, &mut opts)? {
                     return Ok(Some(Outcome::Relay {
                         reference: session.reference(),
                         to,
@@ -259,9 +258,10 @@ fn choose_agent_for_relay(
     ctx: &Context,
     input: &mut dyn BufRead,
     out: &mut dyn Write,
-    source: AgentId,
+    session: &Session,
     opts: &mut HandoffOptions,
 ) -> io::Result<Option<AgentId>> {
+    let source = session.agent;
     let lang = &ctx.lang;
     let order: Vec<&AgentSpec> = AgentId::ALL
         .into_iter()
@@ -343,6 +343,108 @@ fn choose_agent_for_relay(
                     "{}",
                     lang.t_args("plain-folder-set", &[("folder", label.into())])
                 )?;
+            }
+            "c" | "e" => {
+                let is_copy = answer == "c";
+                let Ok(masker) =
+                    sessiontower_core::mask::Masker::new(&ctx.config.relay.extra_secret_patterns)
+                else {
+                    writeln!(out, "{}", lang.t("masking-failed"))?;
+                    continue;
+                };
+                let raw_turns = sessiontower_core::adapters::adapter(session.agent)
+                    .turns(&session.transcript)
+                    .map(|t| t.turns)
+                    .unwrap_or_default();
+                let target_dir = match &opts.folder_mode {
+                    TargetFolderMode::Session => {
+                        session.cwd.as_deref().unwrap_or(ctx.env.home.as_path())
+                    }
+                    TargetFolderMode::Current => &cwd,
+                    TargetFolderMode::Path(p) => p.as_path(),
+                };
+                let target = if is_copy {
+                    sessiontower_core::handoff::ExportTarget::Clipboard
+                } else {
+                    sessiontower_core::handoff::ExportTarget::File(target_dir.to_path_buf())
+                };
+                let exp = sessiontower_core::handoff::build_handoff_export(
+                    session,
+                    &raw_turns,
+                    &masker,
+                    opts,
+                    ctx.config.relay.brief_turns,
+                    target,
+                    ctx.config.relay.clipboard_max_chars,
+                );
+                let protected = ctx.config.protected_paths(&ctx.env);
+                if is_copy {
+                    // Plain/screen-reader mode NEVER emits OSC 52 escape sequences.
+                    let env = crate::clipboard::CopyEnv::from_process(false);
+                    let outcome = crate::clipboard::copy_with_backend(
+                        &exp.text,
+                        &env,
+                        &crate::clipboard::SystemClipboardBackend,
+                        || {
+                            sessiontower_core::handoff::write_export_auto(
+                                target_dir,
+                                &ctx.env.home,
+                                session,
+                                &exp.text,
+                                &protected,
+                            )
+                            .ok()
+                        },
+                    );
+                    if outcome.method == crate::clipboard::ClipboardMethod::Native {
+                        writeln!(
+                            out,
+                            "{}",
+                            lang.t_args(
+                                "picker-copy-confirmed",
+                                &[
+                                    ("chars", (exp.chars as u64).into()),
+                                    ("masked", (exp.masked_secrets as u64).into()),
+                                ]
+                            )
+                        )?;
+                    } else if let Some(path) = outcome.fallback_path {
+                        writeln!(
+                            out,
+                            "{}",
+                            lang.t_args(
+                                "picker-copy-fallback",
+                                &[("path", path.to_string_lossy().into_owned().into())]
+                            )
+                        )?;
+                    }
+                } else {
+                    match sessiontower_core::handoff::write_export_auto(
+                        target_dir,
+                        &ctx.env.home,
+                        session,
+                        &exp.text,
+                        &protected,
+                    ) {
+                        Ok(path) => writeln!(
+                            out,
+                            "{}",
+                            lang.t_args(
+                                "picker-export-saved",
+                                &[
+                                    ("path", path.to_string_lossy().into_owned().into()),
+                                    ("chars", (exp.chars as u64).into()),
+                                    ("masked", (exp.masked_secrets as u64).into()),
+                                ]
+                            )
+                        )?,
+                        Err(e) => writeln!(
+                            out,
+                            "{}",
+                            lang.t_args("picker-export-error", &[("detail", e.to_string().into())])
+                        )?,
+                    }
+                }
             }
             other => match number(other, order.len()) {
                 Some(i) if enabled[i] => return Ok(Some(order[i].id)),

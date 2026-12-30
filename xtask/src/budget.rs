@@ -34,7 +34,7 @@ pub fn run(target: Option<&str>, live: bool) -> Result<(), Box<dyn Error>> {
     fs::write(
         &warm,
         format!(
-            "open\nexpect-cached 1000\nkey ctrl-t\nwait refresh\nfilter corpus\nmove down\nkey ctrl-u\nburst list-down 40\nburst list-up 40\nselect {large}\nkey ctrl-t\nwait preview\nselect {alternate}\nselect {large}\nwait preview\nkey ctrl-r\nwait preview-window\nburst wheel-up 40\nburst wheel-down 40\nkey esc\nkey tab\nkey s\nkey d\npicker-note Keep API stable\nwait 1500\nkey esc\nkey ctrl-o\nwait 500\nkey esc\nkey alt-home\nwait preview-window\nwait 5500\nquit\n"
+            "open\nexpect-cached 1000\nkey ctrl-t\nwait refresh\nfilter corpus\nmove down\nkey ctrl-u\nburst list-down 40\nburst list-up 40\nselect {large}\nkey ctrl-t\nwait preview\nselect {alternate}\nselect {large}\nwait preview\nkey ctrl-r\nwait preview-window\nburst wheel-up 40\nburst wheel-down 40\nkey esc\nkey tab\nkey s\nkey d\npicker-note Keep API stable\nkey e\nwait 1500\nkey esc\nkey ctrl-o\nwait 500\nkey esc\nkey alt-home\nwait preview-window\nwait 5500\nquit\n"
         ),
     )?;
     let state = config::paths(

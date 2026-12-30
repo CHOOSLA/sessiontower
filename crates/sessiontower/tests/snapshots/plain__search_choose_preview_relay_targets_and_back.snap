@@ -25,6 +25,6 @@ Type r to resume, t to relay to another agent, p to preview, b to go back, or q 
 1. Codex
 2. Claude Code · new session
 The agent you choose will read this conversation (secrets in known formats are masked).
-Type the number of an agent, n for note, s for slice, d for folder, or b to go back: Type r to resume, t to relay to another agent, p to preview, b to go back, or q to quit: 1 session:
+Type the number of an agent, n for note, s for slice, d for folder, c to copy, e to export, or b to go back: Type r to resume, t to relay to another agent, p to preview, b to go back, or q to quit: 1 session:
 1. Claude Code · Fix login redirect · app · N d ago
 Type a number to choose a session, words to search, n for a new session, or q to quit:

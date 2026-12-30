@@ -2998,3 +2998,406 @@ pub fn plan_bundle_paths(
     let transcript = dir.join(TRANSCRIPT_FILE);
     (staging, Some(dir), Some(brief), Some(transcript))
 }
+
+// ---------------------------------------------------------------- US3: HandoffExport (T024) ---
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportTarget {
+    Clipboard,
+    File(PathBuf),
+}
+
+#[derive(Debug)]
+pub enum ExportError {
+    UnsafeWriteTarget(String),
+    AlreadyExists(PathBuf),
+    Io(io::Error),
+}
+
+impl std::fmt::Display for ExportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ExportError::UnsafeWriteTarget(msg) => write!(f, "unsafe write target: {msg}"),
+            ExportError::AlreadyExists(p) => write!(f, "file already exists: {}", p.display()),
+            ExportError::Io(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for ExportError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandoffExport {
+    pub target: ExportTarget,
+    pub text: String,
+    pub chars: usize,
+    pub omitted_older_turns: usize,
+    pub masked_secrets: u32,
+    pub written_path: Option<PathBuf>,
+}
+
+/// Builds a standalone secret-masked Markdown export document (`# sessiontower handoff export v1`).
+/// `Clipboard` caps at `clipboard_max_chars` using the shared proportional section budget;
+/// `File` renders the entire selected slice losslessly.
+pub fn build_handoff_export(
+    session: &Session,
+    raw_turns: &[Turn],
+    masker: &Masker,
+    opts: &HandoffOptions,
+    brief_turns: usize,
+    target: ExportTarget,
+    clipboard_max_chars: usize,
+) -> HandoffExport {
+    if matches!(target, ExportTarget::Clipboard) {
+        let cap = clipboard_max_chars.clamp(4_000, 200_000);
+        let (brief, _) = build_proportional_markdown(
+            "# sessiontower handoff export v1",
+            "",
+            |_| "[truncated]".to_string(),
+            session,
+            raw_turns,
+            masker,
+            opts,
+            brief_turns,
+            cap,
+        );
+        return HandoffExport {
+            target,
+            chars: brief.chars,
+            text: brief.text,
+            omitted_older_turns: brief.omitted_older_turns,
+            masked_secrets: brief.masked_secrets,
+            written_path: None,
+        };
+    }
+
+    // Lossless file export of the full selected slice.
+    let (_, conv) = collect_conversational(raw_turns, masker);
+    let total_conv = conv.len();
+    let user_count = conv.iter().filter(|t| t.role == Role::User).count();
+    let assistant_count = total_conv - user_count;
+    let tool_count = raw_turns.iter().filter(|t| t.role == Role::Tool).count();
+
+    let resolved_title = resolve_masked_title(session, Some(raw_turns), masker, None);
+    let title_secrets = if session.title == UNTITLED {
+        0
+    } else {
+        let mut t_count = masker.mask(&session.title).1;
+        if let Some(first_user) = raw_turns.iter().find(|t| t.role == Role::User) {
+            let raw_line = one_line(&first_user.text);
+            if raw_line.chars().count() > 200 {
+                let prefix: String = raw_line.chars().take(200).collect();
+                if prefix.trim() == session.title {
+                    t_count = masker.mask(&raw_line).1;
+                }
+            }
+        }
+        t_count
+    };
+    let (masked_folder, folder_secrets) = match session.cwd.as_deref() {
+        Some(cwd) => {
+            let (m, c) = mask_one_line(&cwd.to_string_lossy(), masker);
+            (Some(m), c)
+        }
+        None => (None, 0),
+    };
+    let (note_section, note_secrets) = match opts.note.as_deref() {
+        Some(raw) => {
+            let (masked, count) = mask_and_clean(raw, masker);
+            let trimmed = masked.trim();
+            if trimmed.is_empty() {
+                (String::new(), 0)
+            } else {
+                (
+                    format!(
+                        "\n## Steering instruction\n{}\n",
+                        cut(trimmed, NOTE_MAX_CHARS)
+                    ),
+                    count,
+                )
+            }
+        }
+        None => (String::new(), 0),
+    };
+
+    let (req_start, req_end, slice_line) = if total_conv == 0 {
+        (1, 0, "empty (0 turns)".to_string())
+    } else {
+        match opts.slice {
+            HandoffSlice::Smart => {
+                let take = brief_turns.max(1).min(total_conv);
+                let s = total_conv - take + 1;
+                (
+                    s,
+                    total_conv,
+                    format!("smart (latest {brief_turns} turns; Turn #{s}..Turn #{total_conv})"),
+                )
+            }
+            HandoffSlice::Last(n) => {
+                let take = n.max(1).min(total_conv);
+                let s = total_conv - take + 1;
+                (
+                    s,
+                    total_conv,
+                    format!("last {n} (Turn #{s}..Turn #{total_conv})"),
+                )
+            }
+            HandoffSlice::FromTurn(n) => {
+                if n > total_conv {
+                    (
+                        total_conv,
+                        total_conv,
+                        format!("from_turn {n} (clamped to Turn #{total_conv} of {total_conv})"),
+                    )
+                } else {
+                    let s = n.max(1);
+                    (
+                        s,
+                        total_conv,
+                        format!("from_turn {s} (Turn #{s}..Turn #{total_conv})"),
+                    )
+                }
+            }
+            HandoffSlice::Full => (1, total_conv, format!("full (Turn #1..Turn #{total_conv})")),
+        }
+    };
+    let omitted_older = req_start.saturating_sub(1);
+    let selected = if total_conv == 0 {
+        &[][..]
+    } else {
+        &conv[(req_start - 1)..req_end]
+    };
+
+    let first_user = conv.iter().find(|t| t.role == Role::User);
+    let (goal_section, goal_secrets) = match first_user {
+        Some(u) if u.num < req_start => {
+            let at_str = timestamp(u.at)
+                .map(|ts| format!(", {ts}"))
+                .unwrap_or_default();
+            let heading = format!("\n## Opening goal\nTurn #{} (user{at_str}):\n", u.num);
+            let body = cut(u.text.trim_end_matches('\n'), OPENING_GOAL_MAX);
+            (format!("{heading}{body}\n"), u.secret_count)
+        }
+        _ => (String::new(), 0),
+    };
+
+    let (footprints, omitted_fp) = collect_footprints(raw_turns, masker);
+    let fp_section = if footprints.is_empty() {
+        String::new()
+    } else {
+        let mut s = String::from("\n## Touched files and commands\n");
+        for fp in &footprints {
+            s.push_str(&format!("- {}\n", fp.label));
+        }
+        if omitted_fp > 0 {
+            s.push_str(&format!("- ... and {omitted_fp} more tool entries\n"));
+        }
+        s
+    };
+
+    let turn_secrets: u32 = selected.iter().map(|t| t.secret_count).sum();
+    let total_masked = title_secrets + folder_secrets + note_secrets + goal_secrets + turn_secrets;
+    let time = |at| timestamp(at).unwrap_or_else(|| "-".into());
+    let mut text = format!(
+        "# sessiontower handoff export v1\n\
+         agent: {} ({})\n\
+         session: {}\n\
+         title: {resolved_title}\n\
+         folder: {}\n\
+         time: {} -> {}\n\
+         total turns: {total_conv} ({user_count} user, {assistant_count} assistant, {tool_count} tool calls)\n\
+         slice: {slice_line}\n\
+         omitted earlier turns: {omitted_older}\n\
+         masked secrets: {total_masked}\n",
+        session.agent,
+        session.agent.display_name(),
+        session.reference(),
+        masked_folder.as_deref().unwrap_or("-"),
+        time(session.first_at),
+        time(session.last_at),
+    );
+    text.push_str(&note_section);
+    text.push_str(&goal_section);
+    text.push_str(&fp_section);
+    if !selected.is_empty() {
+        text.push_str("\n## Selected conversation\n");
+        for (i, t) in selected.iter().enumerate() {
+            if i > 0 {
+                text.push('\n');
+            }
+            text.push_str(&format_turn_block(t));
+        }
+    }
+    let chars = text.chars().count();
+    HandoffExport {
+        target,
+        text,
+        chars,
+        omitted_older_turns: omitted_older,
+        masked_secrets: total_masked,
+        written_path: None,
+    }
+}
+
+/// Writes `text` to `path` via an owner-only sibling temp file and non-overwriting publish.
+/// Refuses `.git/`, `Config::protected_paths()`, symlinks/reparse points, and existing files.
+pub fn write_export_file(
+    path: &Path,
+    text: &str,
+    protected: &[PathBuf],
+) -> Result<(), ExportError> {
+    ensure_safe_write_target(path, protected)
+        .map_err(|e| ExportError::UnsafeWriteTarget(e.to_string()))?;
+    if path.exists() {
+        return Err(ExportError::AlreadyExists(path.to_path_buf()));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    ensure_safe_write_target(parent, protected)
+        .map_err(|e| ExportError::UnsafeWriteTarget(e.to_string()))?;
+    fs::create_dir_all(parent).map_err(ExportError::Io)?;
+
+    let pid = std::process::id();
+    let mut tmp_path = None;
+    for seq in 0..32u32 {
+        let candidate = parent.join(format!(".sessiontower-export-{pid}-{seq}.tmp"));
+        match create_private_file_new(&candidate, text.as_bytes()) {
+            Ok(()) => {
+                tmp_path = Some(candidate);
+                break;
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(ExportError::Io(e)),
+        }
+    }
+    let Some(tmp) = tmp_path else {
+        return Err(ExportError::Io(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "could not create unique temporary export file",
+        )));
+    };
+
+    let res = publish_no_overwrite(&tmp, path);
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    res
+}
+
+#[cfg(windows)]
+fn publish_no_overwrite(tmp: &Path, dest: &Path) -> Result<(), ExportError> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS};
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let src_w: Vec<u16> = tmp
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let dst_w: Vec<u16> = dest
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // dwFlags = 0 intentionally omits MOVEFILE_REPLACE_EXISTING for strict non-clobbering.
+    if unsafe { MoveFileExW(src_w.as_ptr(), dst_w.as_ptr(), 0) } == 0 {
+        let err = io::Error::last_os_error();
+        if matches!(
+            err.raw_os_error().map(|c| c as u32),
+            Some(ERROR_ALREADY_EXISTS | ERROR_FILE_EXISTS)
+        ) {
+            return Err(ExportError::AlreadyExists(dest.to_path_buf()));
+        }
+        return Err(ExportError::Io(err));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn publish_no_overwrite(tmp: &Path, dest: &Path) -> Result<(), ExportError> {
+    match fs::hard_link(tmp, dest) {
+        Ok(()) => {
+            let _ = fs::remove_file(tmp);
+            Ok(())
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            Err(ExportError::AlreadyExists(dest.to_path_buf()))
+        }
+        Err(e)
+            if matches!(
+                e.raw_os_error(),
+                Some(libc::EXDEV | libc::EOPNOTSUPP | libc::EPERM)
+            ) =>
+        {
+            let bytes = fs::read(tmp).map_err(ExportError::Io)?;
+            create_private_file_new(dest, &bytes).map_err(|err| {
+                if err.kind() == io::ErrorKind::AlreadyExists {
+                    ExportError::AlreadyExists(dest.to_path_buf())
+                } else {
+                    ExportError::Io(err)
+                }
+            })?;
+            let _ = fs::remove_file(tmp);
+            Ok(())
+        }
+        Err(e) => Err(ExportError::Io(e)),
+    }
+}
+
+/// Returns `target_cwd` if safe and an existing directory, otherwise falls back to `home`.
+pub fn default_export_dir(target_cwd: &Path, home: &Path, protected: &[PathBuf]) -> PathBuf {
+    if target_cwd.is_dir() && ensure_safe_write_target(target_cwd, protected).is_ok() {
+        target_cwd.to_path_buf()
+    } else {
+        home.to_path_buf()
+    }
+}
+
+/// Writes to a non-overwriting `sessiontower-handoff-<agent>-<safe_id_slug>[-N].md` in `dir`,
+/// falling back to `home` if `dir` is read-only or refused.
+pub fn write_export_auto(
+    dir: &Path,
+    home: &Path,
+    session: &Session,
+    text: &str,
+    protected: &[PathBuf],
+) -> Result<PathBuf, ExportError> {
+    let base = format!(
+        "sessiontower-handoff-{}-{}",
+        session.agent.as_str(),
+        safe_id_slug(&session.id)
+    );
+    let primary = default_export_dir(dir, home, protected);
+    let dirs = if primary == home {
+        vec![primary]
+    } else {
+        vec![primary, home.to_path_buf()]
+    };
+    let mut last_err = None;
+    for target_dir in dirs {
+        for n in 1..=999u32 {
+            let name = if n == 1 {
+                format!("{base}.md")
+            } else {
+                format!("{base}-{n}.md")
+            };
+            let dest = target_dir.join(name);
+            match write_export_file(&dest, text, protected) {
+                Ok(()) => return Ok(dest),
+                Err(ExportError::AlreadyExists(_)) => continue,
+                Err(e) => {
+                    last_err = Some(e);
+                    break;
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| {
+        ExportError::Io(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "could not allocate unique export filename",
+        ))
+    }))
+}

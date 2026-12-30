@@ -906,3 +906,65 @@ fn pty_us2_relay_picker_note_slice_folder_toggle_writes_brief() {
     );
     assert!(brief.contains("slice: last 5"), "{brief}");
 }
+
+#[test]
+fn pty_us3_copy_emits_osc52_and_export_writes_non_overwriting_files() {
+    let home = TestHome::new();
+    let proj = home.temp.path().join("proj");
+    fs::create_dir_all(&proj).expect("mkdir proj");
+    home.config("[ui]\nlanguage = \"en\"\ntheme = \"dark\"\nreduce_motion = true\n");
+    seed_claude_markdown_session(
+        &home,
+        &proj,
+        "77777777-7777-4777-8777-777777777777",
+        "US3 Copy Export Session",
+    );
+
+    let mut pty = PtyHarness::spawn(&home, 104, 30, &[], &[("SSH_TTY", "/dev/pts/9")], None);
+    pty.wait_until(Duration::from_secs(10), |screen, _| {
+        screen.contents().contains("US3 Copy Export Session")
+    });
+    pty.send(b"\t");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.contents().contains("[c Copy]")
+    });
+    // Non-terminating Copy under SSH_TTY emits OSC 52 and keeps modal open.
+    // On Unix PTYs the raw escape sequence is always captured; Windows ConPTY may intercept OSC
+    // sequences on the output pipe (matching the OSC 11 check above).
+    pty.send(b"c");
+    #[cfg(unix)]
+    pty.wait_until(Duration::from_secs(5), |screen, raw| {
+        contains_bytes(raw, b"\x1b]52;c;") && screen.contents().contains("OSC 52")
+    });
+    #[cfg(not(unix))]
+    {
+        pty.wait_until(Duration::from_secs(5), |screen, _| {
+            screen.contents().contains("OSC 52")
+        });
+        if !pty.raw_contains(b"\x1b]52;c;") {
+            eprintln!(
+                "note: host ConPTY did not forward OSC 52 sequence; verified Osc52 branch via status line"
+            );
+        }
+    }
+    // Non-terminating Export twice creates two distinct non-overwriting files.
+    let first_export = proj.join("sessiontower-handoff-claude-77777777.md");
+    let second_export = proj.join("sessiontower-handoff-claude-77777777-2.md");
+    pty.send(b"e");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.contents().contains("Saved handoff to") && first_export.is_file()
+    });
+    pty.send(b"e");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.contents().contains("Saved handoff to") && second_export.is_file()
+    });
+    assert!(first_export.is_file(), "missing {}", first_export.display());
+    assert!(
+        second_export.is_file(),
+        "missing {}",
+        second_export.display()
+    );
+    pty.send(b"\x1b");
+    pty.send(b"\x03");
+    assert_eq!(pty.wait_exit(Duration::from_secs(5)), 0);
+}

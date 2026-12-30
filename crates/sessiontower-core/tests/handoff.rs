@@ -341,6 +341,14 @@ fn write_target_guard_rejects_missing_parent_traversal_and_symlinks() {
             .join("sym_dir")
             .join("export.md");
         assert!(ensure_safe_write_target(&through_missing_then_link, &protected).is_err());
+
+        // Regression test for macOS /var -> /private/var and Windows 8.3 RUNNER~1 -> runneradmin
+        // when protected subpaths (such as .claude) do not yet exist on disk.
+        let alias_protected = vec![link_dir.join(".claude")];
+        assert!(
+            ensure_safe_write_target(&target_dir.join(".claude/export.md"), &alias_protected)
+                .is_err()
+        );
     }
 }
 
@@ -894,6 +902,16 @@ fn windows_acl_allows_sandbox_inheritance_and_rejects_shared_dirs() {
     // capability SIDs stamped onto the workspace propagate into BRIEF.md.
     let repo = tmp.path().join("private_repo");
     fs::create_dir_all(&repo).unwrap();
+    let grant_cap = std::process::Command::new("icacls")
+        .arg(&repo)
+        .args(["/grant", "*S-1-15-2-1:(OI)(CI)(RX)"])
+        .output()
+        .unwrap();
+    assert!(
+        grant_cap.status.success(),
+        "icacls /grant S-1-15-2-1 failed: {}",
+        String::from_utf8_lossy(&grant_cap.stderr)
+    );
     let session = make_session_with_cwd(
         AgentId::Claude,
         "aaaa1111-2222-4333-8444-555555555555",

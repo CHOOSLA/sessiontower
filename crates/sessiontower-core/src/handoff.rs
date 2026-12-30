@@ -166,18 +166,17 @@ fn strip_verbatim(path: &Path) -> PathBuf {
 }
 
 fn is_symlink_or_reparse(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return true;
-        }
+        meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
     }
-    false
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
 }
 
 fn is_git_component(path: &Path) -> bool {
@@ -311,6 +310,35 @@ fn resolve_for_check(path: &Path) -> io::Result<PathBuf> {
     Ok(resolved)
 }
 
+fn canonicalize_existing_prefix(path: &Path) -> PathBuf {
+    let abs = if path.is_relative() {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    };
+    let norm = normalize_lexical(&abs);
+    let mut cur = norm.clone();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(canon) = fs::canonicalize(&cur) {
+            let mut out = strip_verbatim(&canon);
+            for part in tail.into_iter().rev() {
+                out.push(part);
+            }
+            return out;
+        }
+        let Some(name) = cur.file_name().map(|s| s.to_os_string()) else {
+            return norm;
+        };
+        tail.push(name);
+        if !cur.pop() {
+            return norm;
+        }
+    }
+}
+
 /// Validates that `candidate` is not inside `.git/`, does not traverse symlinks/reparse points,
 /// and does not fall within any path in `protected` (`Config::protected_paths()`).
 /// Note: `state_dir` is intentionally absent from `protected` so registry/lock files are allowed.
@@ -332,9 +360,7 @@ pub fn ensure_safe_write_target(candidate: &Path, protected: &[PathBuf]) -> io::
         ));
     }
     for root in protected {
-        let prot_resolved = fs::canonicalize(root)
-            .map(|p| strip_verbatim(&p))
-            .unwrap_or_else(|_| normalize_lexical(root));
+        let prot_resolved = canonicalize_existing_prefix(root);
         if path_starts_with(&resolved, &prot_resolved) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -2133,11 +2159,10 @@ fn is_hardlinked(meta: &fs::Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        return meta.nlink() > 1;
+        meta.nlink() > 1
     }
-    #[cfg(windows)]
+    #[cfg(not(unix))]
     {
-        // Use handle-based GetFileInformationByHandle in caller or fallback.
         let _ = meta;
         false
     }
@@ -2216,9 +2241,7 @@ pub fn ensure_git_exclude(target_cwd: &Path, protected: &[PathBuf]) -> GitExclud
     // intentionally, so check only protected paths directly).
     if let Ok(resolved) = fs::canonicalize(target_cwd).map(|p| strip_verbatim(&p)) {
         for root in protected {
-            let pr = fs::canonicalize(root)
-                .map(|p| strip_verbatim(&p))
-                .unwrap_or_else(|_| normalize_lexical(root));
+            let pr = canonicalize_existing_prefix(root);
             if path_starts_with(&resolved, &pr) {
                 return GitExcludeOutcome {
                     updated: false,
@@ -3191,14 +3214,17 @@ pub fn stage_bundle(
 
     // 2. Try UserTemp staging (with Windows state_dir/handoff-temp strict D:P fallback).
     let temp_root = candidate_temp_root(env, state_dir);
-    let mut temp_candidates = vec![temp_root];
     #[cfg(windows)]
-    {
+    let temp_candidates = {
         let state_temp = state_dir.join("handoff-temp");
-        if temp_candidates[0] != state_temp {
-            temp_candidates.push(state_temp);
+        if temp_root != state_temp {
+            vec![temp_root, state_temp]
+        } else {
+            vec![temp_root]
         }
-    }
+    };
+    #[cfg(not(windows))]
+    let temp_candidates = vec![temp_root];
     let mut last_temp_err = None;
     for root in temp_candidates {
         match write_bundle_into_root(

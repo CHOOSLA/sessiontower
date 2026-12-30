@@ -414,20 +414,10 @@ fn write_native_os(text: &str) -> bool {
         }
         child.wait().is_ok_and(|s| s.success())
     };
-    if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
-        && run_tool("wl-copy", &[])
-    {
-        return true;
-    }
-    if std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty()) {
-        if run_tool("xclip", &["-selection", "clipboard"]) {
-            return true;
-        }
-        if run_tool("xsel", &["--clipboard", "--input"]) {
-            return true;
-        }
-    }
-    false
+    (std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) && run_tool("wl-copy", &[]))
+        || (std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+            && (run_tool("xclip", &["-selection", "clipboard"])
+                || run_tool("xsel", &["--clipboard", "--input"])))
 }
 
 #[cfg(test)]

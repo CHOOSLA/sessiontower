@@ -855,24 +855,39 @@ fn pty_us2_relay_picker_note_slice_folder_toggle_writes_brief() {
     });
     pty.send(b"\t");
     pty.wait_until(Duration::from_secs(5), |screen, _| {
-        screen.contents().contains("[n Note")
+        let text = screen.contents();
+        text.contains("Relay here") && text.contains("[c Copy]")
     });
     // Cycle slice once (Smart -> Last 5), toggle folder (Session -> Current), add note, launch 1.
     pty.send(b"s");
     pty.send(b"d");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        let text = screen.contents();
+        text.contains("Last 5") && text.contains("Current")
+    });
     pty.send(b"n");
     pty.wait_until(Duration::from_secs(5), |screen, _| {
-        screen.contents().contains("Note:")
+        let text = screen.contents();
+        text.contains("Note:") && !text.contains("[c Copy]")
     });
     pty.send(b"Ship safely\r");
     pty.wait_until(Duration::from_secs(5), |screen, _| {
-        screen.contents().contains("Ship safely")
+        let text = screen.contents();
+        text.contains("[c Copy]") && text.contains("Ship safely")
     });
-    // Verify Esc inside note edit cancels edit without closing modal.
+    // Verify Esc inside note edit cancels edit without closing modal or coalescing with '1'.
     pty.send(b"n");
-    pty.send(b"discarded\x1b");
     pty.wait_until(Duration::from_secs(5), |screen, _| {
-        screen.contents().contains("Ship safely") && !screen.contents().contains("discarded")
+        !screen.contents().contains("[c Copy]")
+    });
+    pty.send(b"discarded");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.contents().contains("discarded")
+    });
+    pty.send(b"\x1b");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        let text = screen.contents();
+        text.contains("[c Copy]") && text.contains("Ship safely") && !text.contains("discarded")
     });
     pty.send(b"1");
     assert_eq!(pty.wait_exit(Duration::from_secs(10)), 0);
@@ -885,16 +900,28 @@ fn pty_us2_relay_picker_note_slice_folder_toggle_writes_brief() {
         "expected toggled Current folder, got: {recorded:?}"
     );
     // Verify staged BRIEF.md holds the steering note and Last 5 slice.
+    let sys_temp_root = sessiontower_core::handoff::temp_handoff_root(
+        &sessiontower_core::config::Env::from_process(),
+        &state_dir(&home),
+    );
     let mut brief_found = None;
     for root in [
         home.temp.path().join(".sessiontower/handoff"),
         state_dir(&home).join("handoff-temp"),
+        sys_temp_root.clone(),
     ] {
         if let Ok(rd) = fs::read_dir(&root) {
             for ent in rd.flatten() {
+                let name = ent.file_name().to_string_lossy().into_owned();
+                if !name.contains("66666666") {
+                    continue;
+                }
                 let p = ent.path().join("BRIEF.md");
                 if p.is_file() {
-                    brief_found = Some(fs::read_to_string(p).unwrap());
+                    brief_found = Some(fs::read_to_string(&p).unwrap());
+                    if root == sys_temp_root {
+                        let _ = fs::remove_dir_all(ent.path());
+                    }
                 }
             }
         }
@@ -965,6 +992,9 @@ fn pty_us3_copy_emits_osc52_and_export_writes_non_overwriting_files() {
         second_export.display()
     );
     pty.send(b"\x1b");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        !screen.contents().contains("[c Copy]")
+    });
     pty.send(b"\x03");
     assert_eq!(pty.wait_exit(Duration::from_secs(5)), 0);
 }

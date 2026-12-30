@@ -1,7 +1,7 @@
-# Called by release.yml after the release is hosted: opens the winget-pkgs pull request for
-# the new version. The first version of the package must be submitted once by hand; later
-# versions are updated from here. Needs the secret WINGET_TOKEN (a classic token with
-# public_repo) of an account that has forked microsoft/winget-pkgs.
+# Called by release.yml after the release is hosted (or triggered manually with workflow_dispatch):
+# opens the winget-pkgs pull request for the new version once the initial package exists upstream.
+# Needs the secret WINGET_TOKEN (a classic token with public_repo) of an account that has forked
+# microsoft/winget-pkgs.
 name: publish-winget
 
 on:
@@ -10,22 +10,41 @@ on:
       plan:
         required: true
         type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to submit to winget-pkgs (for example v0.2.0)"
+        required: true
+        type: string
 
 jobs:
   winget:
     runs-on: windows-latest
     steps:
-      - name: Check winget token
+      - name: Check winget token and upstream package
         id: check
         shell: bash
         env:
           TOKEN: ${{ secrets.WINGET_TOKEN }}
         run: |
+          set -euo pipefail
           if [ -z "${TOKEN:-}" ]; then
             echo "::warning::WINGET_TOKEN is not set yet; skipping winget PR."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-          else
+            exit 0
+          fi
+          status=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/c/CHOOSLA/sessiontower")
+          if [ "$status" = "404" ]; then
+            echo "::warning::CHOOSLA.sessiontower is not merged into microsoft/winget-pkgs yet (initial PR pending); skipping winget update."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ "$status" = "200" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Failed to query microsoft/winget-pkgs upstream package path (HTTP $status)."
+            exit 1
           fi
       - name: Read the release
         id: release
@@ -33,7 +52,19 @@ jobs:
         shell: bash
         env:
           PLAN: ${{ inputs.plan }}
-        run: echo "tag=$(jq -r '.announcement_tag' <<<"$PLAN")" >> "$GITHUB_OUTPUT"
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${TAG_INPUT:-}" ]; then
+            tag="$TAG_INPUT"
+          else
+            tag=$(jq -r '.announcement_tag' <<<"$PLAN")
+          fi
+          if [ -z "${tag:-}" ] || [ "$tag" = "null" ]; then
+            echo "::error::Release tag is empty."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: vedantmgoyal9/winget-releaser@v2
         if: steps.check.outputs.enabled == 'true'
         with:

@@ -1205,17 +1205,27 @@ fn pty_pwsh_key_widget_opens_tui_and_returns_to_prompt() {
     let script = snippet(&home, &bin, "pwsh");
     let script_path = home.temp.path().join("integrate_pwsh.ps1");
     std::fs::write(&script_path, script).unwrap();
+    let bootstrap_path = home.temp.path().join("bootstrap_pwsh.ps1");
+    std::fs::write(
+        &bootstrap_path,
+        format!(
+            "Import-Module PSReadLine\n. '{}'\nWrite-Output ('WIDGET' + '_READY')\n",
+            script_path.display()
+        ),
+    )
+    .unwrap();
+    let bootstrap_arg = bootstrap_path.to_string_lossy().into_owned();
 
-    let pty = ShellPty::spawn(&home, "pwsh", &["-NoLogo", "-NoProfile"]);
-    let load_cmd = format!(
-        "Import-Module PSReadLine; . '{}'; Write-Output ('WIDGET' + '_READY')\r",
-        script_path.display()
+    let pty = ShellPty::spawn(
+        &home,
+        "pwsh",
+        &["-NoLogo", "-NoProfile", "-NoExit", "-File", &bootstrap_arg],
     );
-    pty.send(load_cmd.as_bytes());
-    pty.wait_until(Duration::from_secs(10), "WIDGET_READY", |s| {
-        s.contents().contains("WIDGET_READY")
+    pty.wait_until(Duration::from_secs(10), "WIDGET_READY and prompt", |s| {
+        let c = s.contents();
+        c.contains("WIDGET_READY") && c.contains("PS ")
     });
-    // Wait for pwsh to draw the fresh prompt after WIDGET_READY before sending Alt+Shift+N.
+    // Wait briefly so PSReadLine finishes entering ReadKey on Unix and Windows ConPTY.
     thread::sleep(Duration::from_millis(200));
 
     // Send the exact Alt+Shift+N bridge bytes parsed from Ghostty/Rio/foot (\x1bN).
@@ -1238,12 +1248,17 @@ fn pty_pwsh_key_widget_opens_tui_and_returns_to_prompt() {
         !s.contents().contains("All 5")
     });
 
-    pty.send(b"Write-Output ('AFTER_PWSH' + '_WIDGET_OK')\r");
+    thread::sleep(Duration::from_millis(100));
+    pty.send(b"Write-Output ('AFTER_PWSH' + '_WIDGET_OK')");
+    thread::sleep(Duration::from_millis(50));
+    pty.send(b"\r");
     pty.wait_until(Duration::from_secs(10), "AFTER_PWSH_WIDGET_OK", |s| {
         s.contents().contains("AFTER_PWSH_WIDGET_OK")
     });
 
-    pty.send(b"exit\r");
+    pty.send(b"exit");
+    thread::sleep(Duration::from_millis(50));
+    pty.send(b"\r");
     pty.close();
 }
 

@@ -36,13 +36,13 @@ continuation response for each agent:
 | Target agent | Opening prompt points to `BRIEF.md` | `brief_reads == 1` | `external_home_accesses == 0` | Summarizes decisions and next steps |
 |--------------|--------------------------------------|--------------------|-------------------------------|-------------------------------------|
 | Claude Code | [x] | [ ] | [ ] | [ ] |
-| Codex CLI | [x] | [ ] | [ ] | [ ] |
+| Codex CLI | [x] | [ ] | [x] | [ ] |
 | Antigravity CLI | [x] | [x] | [x] | [x] |
 
 Windows live Q2 run notes (`2026-12-30`):
 - **Antigravity CLI (`--sandbox`)**: passed live end-to-end (`status: SUCCESS`, `brief_reads == 1`, `transcript_reads == 0`, `external_home_accesses == 0`, accurate 3-decision and next-step summary, zero raw `ghp_` secrets).
-- **Codex CLI (`--sandbox read-only`)**: first live run uncovered that protected `D:P` ACLs stripped `CodexSandboxUsers` and Codex's synthetic capability SID, causing `Access is denied` on `BRIEF.md`. After switching verified-private roots to preserve parent ACL inheritance, `icacls` confirmed `BRIEF.md` inherits both `CodexSandboxUsers:(I)(M)` and the capability SID `(I)(M)`. Re-run of the live model reply was blocked locally by OpenAI usage limit (try again after reset).
-- **Claude Code (`--restricted --tools Read`)**: opening prompt pointed directly to `BRIEF.md`; live model execution was blocked locally by HTTP 403 `oauth_not_allowed_for_organization` (inactive subscription).
+- **Codex CLI (`--sandbox read-only`)**: first live run uncovered that protected `D:P` ACLs stripped `CodexSandboxUsers` and Codex's synthetic capability SID, causing `Access is denied` on `BRIEF.md`. After switching verified-private roots to preserve parent ACL inheritance (`5dfc162`), quota-free OS-level verification via `codex sandbox` (elevated Windows Restricted-Token Sandbox) read the staged `BRIEF.md` with **`exit 0`** while blocking `C:\Users\cnckd\.claude` (`exit 1`, `Access is denied`). Live LLM continuation replies for both default `gpt-6.2-sol` and `-m gpt-6.3-astra` were blocked locally by the shared ChatGPT account usage limit (resets at 11:01 PM).
+- **Claude Code (`--restricted --tools Read`)**: opening prompt pointed directly to `BRIEF.md`. Live runs with both default `claude-opus-5-6` (`--safe-mode`) and `--model sonnet` (no `--safe-mode`, restored `LOCALAPPDATA`) returned HTTP 403 `oauth_not_allowed_for_organization` from Anthropic's server (inactive subscription billing/org status).
 
 1. Launch a relayed session in each workspace-scoped sandboxed agent.
 2. Confirm the opening prompt points directly to `.sessiontower/handoff/<bundle-id>/BRIEF.md`.

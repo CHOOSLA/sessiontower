@@ -39,6 +39,7 @@ fn fake_agent(dir: &Path, name: &str) {
 
 struct Run {
     stdout: String,
+    stderr: String,
     code: Option<i32>,
 }
 
@@ -55,12 +56,14 @@ fn run(home: &TestHome, input: &str, size: Option<(u16, u16)>) -> Run {
     }
     let out = cmd.assert().get_output().clone();
     let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(
         !stdout.contains(['\u{1b}', '\r']),
         "only plain lines and newlines: {stdout:?}"
     );
     Run {
         stdout,
+        stderr,
         code: out.status.code(),
     }
 }
@@ -143,4 +146,30 @@ fn resume_and_relay_end_the_flow_with_the_cli_command() {
     assert!(wrong.stdout.contains("That is not one of the choices."));
     assert!(wrong.stdout.contains("No sessions match."));
     assert_eq!(wrong.code, Some(0));
+}
+
+#[test]
+fn plain_us2_supports_note_slice_and_folder_options_before_choosing_agent() {
+    let home = setup();
+    let input = "1\nt\nn\nKeep API stable\ns\n2\nd\n1\n";
+    let res = run(&home, input, None);
+    #[cfg(unix)]
+    assert_eq!(
+        res.code,
+        Some(0),
+        "stdout={} stderr={}",
+        res.stdout,
+        res.stderr
+    );
+    #[cfg(windows)]
+    assert!(
+        res.code == Some(0) || res.stderr.contains("is a batch file"),
+        "stdout={} stderr={}",
+        res.stdout,
+        res.stderr
+    );
+    assert!(res.stdout.contains("n for note"), "{}", res.stdout);
+    assert!(res.stdout.contains("s for slice"), "{}", res.stdout);
+    assert!(res.stdout.contains("d for folder"), "{}", res.stdout);
+    assert!(res.stdout.contains("Keep API stable"), "{}", res.stdout);
 }

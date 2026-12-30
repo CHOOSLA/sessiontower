@@ -188,6 +188,38 @@ fn slice_json(slice: HandoffSlice, brief_turns: usize) -> serde_json::Value {
     }
 }
 
+pub(crate) fn run_from_tui(
+    ctx: &Context,
+    reference: &str,
+    to: AgentId,
+    opts: &HandoffOptions,
+    preview_anchor: Option<&crate::tui::preview::PreviewAnchor>,
+) -> ExitCode {
+    let Ok(masker) = Masker::new(&ctx.config.relay.extra_secret_patterns) else {
+        return ctx.error(1, "masking_failed", &ctx.lang.t("masking-failed"), false);
+    };
+    let refresh = ctx.refresh();
+    let session = match ctx.resolve(&refresh.sessions, reference, Some(&masker), false) {
+        Ok(s) => s,
+        Err(status) => return status,
+    };
+    let mut resolved_opts = opts.clone();
+    if let Some(anchor) = preview_anchor {
+        match adapter(session.agent)
+            .turns(&session.transcript)
+            .ok()
+            .and_then(|t| anchor.resolve(&t.turns).ok())
+        {
+            Some(slice) => resolved_opts.slice = slice,
+            None => {
+                eprintln!("{}", ctx.lang.t("picker-anchor-fallback"));
+                resolved_opts.slice = HandoffSlice::Smart;
+            }
+        }
+    }
+    selected_with_options(ctx, session, to, &masker, &resolved_opts, false, false)
+}
+
 pub(crate) fn selected_with_options(
     ctx: &Context,
     session: &Session,
@@ -197,7 +229,26 @@ pub(crate) fn selected_with_options(
     print: bool,
     json_out: bool,
 ) -> ExitCode {
-    let (cwd, fallback) = launch::resume_folder(session.cwd.as_deref(), &ctx.env.home);
+    let cur_dir;
+    let (cwd, fallback) = match &opts.folder_mode {
+        handoff::TargetFolderMode::Session => {
+            launch::resume_folder(session.cwd.as_deref(), &ctx.env.home)
+        }
+        handoff::TargetFolderMode::Current => {
+            cur_dir = std::env::current_dir().unwrap_or_else(|_| ctx.env.home.clone());
+            (cur_dir.as_path(), false)
+        }
+        handoff::TargetFolderMode::Path(p) => {
+            if !p.is_dir() {
+                let msg = ctx.lang.t_args(
+                    "new-folder-missing",
+                    &[("folder", terminal_line(&p.to_string_lossy()).into())],
+                );
+                return ctx.error(1, "folder_missing", &msg, json_out);
+            }
+            (p.as_path(), false)
+        }
+    };
     let Some(agent) = target(ctx, to, |a| &a.start_cmd, cwd) else {
         return unavailable(ctx, to);
     };

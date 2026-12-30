@@ -10,6 +10,7 @@ use sessiontower_core::{
     adapters::stat,
     brief::{BriefCache, BriefKey, DEFAULT_TURNS, TURN_LIMIT, Tail, read_tail},
     config::{Action, KeyMap, PreviewPos},
+    handoff::{HandoffSlice, sha256_hex},
     i18n::I18n,
     model::{AgentId, AgentSpec, Rgb, Role, Session, Turn, UNTITLED},
     state::LaunchStats,
@@ -48,6 +49,56 @@ impl ContentKey {
 
     fn current(&self) -> bool {
         stat(&self.path) == Some(self.stamp)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PreviewAnchor {
+    pub agent: AgentId,
+    pub path: PathBuf,
+    pub stamp: (u64, i128),
+    pub anchor_turn_at: Option<i64>,
+    pub anchor_turn_role: Role,
+    pub anchor_prefix_hash: String,
+    pub conv_turns_from_end: usize,
+}
+
+fn prefix_hash_64(text: &str) -> String {
+    let prefix: String = text.chars().take(64).collect();
+    sha256_hex(prefix.as_bytes())
+}
+
+impl PreviewAnchor {
+    /// Resolves this preview top-turn anchor against the full turn list loaded at relay time.
+    /// Returns `Err(())` when the transcript changed and the anchor has 0 or >= 2 matches.
+    pub fn resolve(&self, full_turns: &[Turn]) -> Result<HandoffSlice, ()> {
+        let conv: Vec<&Turn> = full_turns.iter().filter(|t| t.role != Role::Tool).collect();
+        let m = conv.len();
+        if m == 0 {
+            return Err(());
+        }
+        if stat(&self.path) == Some(self.stamp) {
+            let start = m
+                .saturating_sub(self.conv_turns_from_end)
+                .saturating_add(1)
+                .clamp(1, m);
+            return Ok(HandoffSlice::FromTurn(start));
+        }
+        let matches: Vec<usize> = conv
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, t)| {
+                (t.at == self.anchor_turn_at
+                    && t.role == self.anchor_turn_role
+                    && prefix_hash_64(&t.text) == self.anchor_prefix_hash)
+                    .then_some(idx + 1)
+            })
+            .collect();
+        if matches.len() == 1 {
+            Ok(HandoffSlice::FromTurn(matches[0]))
+        } else {
+            Err(())
+        }
     }
 }
 
@@ -218,6 +269,76 @@ impl Preview {
 
     pub fn shown(&self) -> bool {
         self.shown
+    }
+
+    /// Snapshots the top visible conversational turn in Preview as a `PreviewAnchor`.
+    /// Maps `Role::Tool` rows to their owning conversational turn and clamps the
+    /// `scroll_to_top()` sentinel (`usize::MAX / 2`).
+    pub fn top_turns_from_end(&self) -> Option<PreviewAnchor> {
+        if !self.shown {
+            return None;
+        }
+        let view = self.current.as_ref()?;
+        let ck = view.content_key.as_ref()?;
+        let Body::Ready(turns) = &view.body else {
+            return None;
+        };
+        let cache = view.rendered.as_ref()?;
+        if cache.lines.is_empty() || turns.is_empty() {
+            return None;
+        }
+        let conv_indices: Vec<usize> = turns
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, t)| (t.role != Role::Tool).then_some(idx))
+            .collect();
+        if conv_indices.is_empty() {
+            return None;
+        }
+        let total = cache.lines.len();
+        let vh = view.last_viewport_height.max(1);
+        let max_scroll = total.saturating_sub(vh);
+        let shown_scroll = if view.scroll_from_bottom >= usize::MAX / 4 {
+            max_scroll
+        } else {
+            view.scroll_from_bottom.min(max_scroll)
+        };
+        let top_row = total.saturating_sub(vh).saturating_sub(shown_scroll);
+        let find_turn = |iter: &mut dyn Iterator<Item = &LineKind>| -> Option<usize> {
+            for k in iter {
+                match *k {
+                    LineKind::Heading(t) | LineKind::Body(t) | LineKind::Tool(t) => {
+                        return Some(t);
+                    }
+                    LineKind::Banner | LineKind::Spacer => {}
+                }
+            }
+            None
+        };
+        let raw_idx = find_turn(&mut cache.line_kind[top_row..].iter())
+            .or_else(|| find_turn(&mut cache.line_kind[..top_row].iter().rev()))?;
+        let owning_raw = if turns.get(raw_idx)?.role == Role::Tool {
+            conv_indices
+                .iter()
+                .rev()
+                .copied()
+                .find(|&ci| ci < raw_idx)
+                .or_else(|| conv_indices.first().copied())?
+        } else {
+            raw_idx
+        };
+        let pos = conv_indices.iter().position(|&ci| ci == owning_raw)?;
+        let conv_turns_from_end = conv_indices.len().saturating_sub(pos).max(1);
+        let turn = &turns[owning_raw];
+        Some(PreviewAnchor {
+            agent: ck.agent,
+            path: ck.path.clone(),
+            stamp: ck.stamp,
+            anchor_turn_at: turn.at,
+            anchor_turn_role: turn.role,
+            anchor_prefix_hash: prefix_hash_64(&turn.text),
+            conv_turns_from_end,
+        })
     }
 
     pub fn toggle(&mut self) {

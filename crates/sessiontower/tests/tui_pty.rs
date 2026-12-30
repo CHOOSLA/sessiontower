@@ -788,3 +788,121 @@ fn pty_startup_escape_guard_and_launch_stats_persistence() {
         "expected first_frame_ms recorded in {stats:?}"
     );
 }
+
+#[test]
+fn pty_us2_relay_picker_note_slice_folder_toggle_writes_brief() {
+    let home = TestHome::new();
+    let proj = home.temp.path().join("proj");
+    fs::create_dir_all(&proj).expect("mkdir proj");
+    let tools = home.temp.path().join("tools");
+    fs::create_dir_all(&tools).expect("mkdir tools");
+    let marker = home.temp.path().join("us2-marker.txt");
+
+    #[cfg(windows)]
+    let (codex_start, path_env) = {
+        let codex_cmd = tools.join("codex.cmd");
+        let record_cmd = tools.join("record.cmd");
+        fs::write(&codex_cmd, "@exit /b 0\r\n").unwrap();
+        fs::write(
+            &record_cmd,
+            format!(
+                "@echo off\r\n> \"{}\" echo %CD%\r\n>> \"{}\" echo %*\r\nexit /b 0\r\n",
+                marker.display(),
+                marker.display()
+            ),
+        )
+        .unwrap();
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        let cmd_exe = format!("{system_root}\\System32\\cmd.exe");
+        let start = format!("{cmd_exe} /d /c {} {{prompt}}", record_cmd.display());
+        let path_env = format!("{};{system_root}\\System32", tools.display());
+        (start, path_env)
+    };
+    #[cfg(unix)]
+    let (codex_start, path_env) = {
+        let codex = tools.join("codex");
+        common::write_executable(
+            &codex,
+            &format!(
+                "#!/bin/sh\nprintf '%s\\n%s\\n' \"$PWD\" \"$1\" > \"{}\"\nexit 0\n",
+                marker.display()
+            ),
+        );
+        ("codex {prompt}".to_string(), tools.display().to_string())
+    };
+
+    home.config(&format!(
+        "[ui]\nlanguage = \"en\"\ntheme = \"dark\"\nreduce_motion = true\n[agents.codex]\nstart = {}\n",
+        serde_json::to_string(&codex_start).unwrap()
+    ));
+    seed_claude_markdown_session(
+        &home,
+        &proj,
+        "66666666-6666-4666-8666-666666666666",
+        "US2 Controls Session",
+    );
+
+    let mut pty = PtyHarness::spawn(
+        &home,
+        104,
+        30,
+        &["--after-exit", "close"],
+        &[("PATH", &path_env)],
+        None,
+    );
+    pty.wait_until(Duration::from_secs(10), |screen, _| {
+        screen.contents().contains("US2 Controls Session")
+    });
+    pty.send(b"\t");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.contents().contains("[n Note")
+    });
+    // Cycle slice once (Smart -> Last 5), toggle folder (Session -> Current), add note, launch 1.
+    pty.send(b"s");
+    pty.send(b"d");
+    pty.send(b"n");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.contents().contains("Note:")
+    });
+    pty.send(b"Ship safely\r");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.contents().contains("Ship safely")
+    });
+    // Verify Esc inside note edit cancels edit without closing modal.
+    pty.send(b"n");
+    pty.send(b"discarded\x1b");
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.contents().contains("Ship safely") && !screen.contents().contains("discarded")
+    });
+    pty.send(b"1");
+    assert_eq!(pty.wait_exit(Duration::from_secs(10)), 0);
+
+    let recorded = fs::read_to_string(&marker).unwrap();
+    // Target launched in toggled Current folder (temp home root, NOT proj/).
+    let first_line = recorded.lines().next().unwrap_or("");
+    assert!(
+        !first_line.to_ascii_lowercase().ends_with("proj"),
+        "expected toggled Current folder, got: {recorded:?}"
+    );
+    // Verify staged BRIEF.md holds the steering note and Last 5 slice.
+    let mut brief_found = None;
+    for root in [
+        home.temp.path().join(".sessiontower/handoff"),
+        state_dir(&home).join("handoff-temp"),
+    ] {
+        if let Ok(rd) = fs::read_dir(&root) {
+            for ent in rd.flatten() {
+                let p = ent.path().join("BRIEF.md");
+                if p.is_file() {
+                    brief_found = Some(fs::read_to_string(p).unwrap());
+                }
+            }
+        }
+    }
+    let brief = brief_found.expect("expected staged BRIEF.md");
+    assert!(
+        brief.contains("## Steering instruction\nShip safely"),
+        "{brief}"
+    );
+    assert!(brief.contains("slice: last 5"), "{brief}");
+}

@@ -183,6 +183,14 @@ fn run_script<'a, B: Backend>(
             ("key", "alt-up") => vec![KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)],
             ("key", "alt-home") => vec![KeyEvent::new(KeyCode::Home, KeyModifiers::ALT)],
             ("key", "tab") => vec![key(KeyCode::Tab)],
+            ("key", "enter") => vec![key(KeyCode::Enter)],
+            ("key", ch) if ch.chars().count() == 1 => {
+                vec![key(KeyCode::Char(ch.chars().next().unwrap()))]
+            }
+            ("picker-note", text) => std::iter::once(key(KeyCode::Char('n')))
+                .chain(text.chars().map(|ch| key(KeyCode::Char(ch))))
+                .chain(std::iter::once(key(KeyCode::Enter)))
+                .collect(),
             ("quit", "") => vec![KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)],
             ("select", reference) => {
                 if !app.select_reference(reference) {

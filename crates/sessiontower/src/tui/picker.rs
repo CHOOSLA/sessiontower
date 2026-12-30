@@ -1,6 +1,6 @@
 //! Card picker for relay (Tab) and new session (Ctrl+O) (contracts/keys.md "Picker").
 
-use super::{art::Art, theme::Theme};
+use super::{art::Art, preview::PreviewAnchor, theme::Theme};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
@@ -11,14 +11,48 @@ use ratatui::{
 };
 use sessiontower_core::{
     config::{Action, KeyMap, KeySpec},
+    handoff::{HandoffOptions, HandoffSlice, TargetFolderMode},
     i18n::I18n,
     model::{AgentId, AgentSpec, Rgb},
-    text::{terminal_line, truncate, truncate_middle},
+    text::{one_line, terminal_line, truncate, truncate_middle},
 };
 use std::{
     path::{Path, PathBuf},
     time::Instant,
 };
+
+/// Maximum raw characters allowed in the inline steering-note editor before cutting/masking.
+pub(super) const NOTE_DRAFT_MAX: usize = 4_096;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SlicePreset {
+    Smart,
+    Last5,
+    Last15,
+    Last30,
+    FromPreviewTop,
+    Full,
+}
+
+impl SlicePreset {
+    pub fn label(self, lang: &I18n) -> String {
+        match self {
+            SlicePreset::Smart => lang.t("picker-slice-smart"),
+            SlicePreset::Last5 => lang.t_args("picker-slice-last", &[("count", 5u64.into())]),
+            SlicePreset::Last15 => lang.t_args("picker-slice-last", &[("count", 15u64.into())]),
+            SlicePreset::Last30 => lang.t_args("picker-slice-last", &[("count", 30u64.into())]),
+            SlicePreset::FromPreviewTop => lang.t("picker-slice-top"),
+            SlicePreset::Full => lang.t("picker-slice-full"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PillAction {
+    Note,
+    Slice,
+    Folder,
+}
 
 /// The card picker needs this much room; below it the compact picker is shown.
 pub(super) const MIN_COLS: u16 = 80;
@@ -65,12 +99,21 @@ pub(super) struct Picker {
     /// The background check of installed agents has not answered yet.
     checking: bool,
     opened: Instant,
-    /// Slowest art frame drawn so far (data-model `LaunchStats.animation_frame_max_ms`).
+    /// Slowest full picker frame drawn so far (data-model `LaunchStats.animation_frame_max_ms`).
     pub frame_max_ms: Option<f64>,
     /// Last rendered modal bounds (for outside-click dismissal).
     pub modal_rect: Option<Rect>,
     /// Last rendered card rectangles mapped to card index (for click selection).
     pub card_rects: Vec<(Rect, usize)>,
+    /// Relay-only pre-relay options (US2). Unused in `Mode::New`.
+    pub slice_preset: SlicePreset,
+    pub preview_anchor: Option<PreviewAnchor>,
+    pub folder_current: bool,
+    pub note: Option<String>,
+    pub editing_note: Option<String>,
+    pub note_limit_notice: bool,
+    pub status_notice: Option<String>,
+    pub pill_rects: Vec<(Rect, PillAction)>,
 }
 
 impl Picker {
@@ -113,6 +156,14 @@ impl Picker {
             frame_max_ms: None,
             modal_rect: None,
             card_rects: Vec::new(),
+            slice_preset: SlicePreset::Smart,
+            preview_anchor: None,
+            folder_current: false,
+            note: None,
+            editing_note: None,
+            note_limit_notice: false,
+            status_notice: None,
+            pill_rects: Vec::new(),
         };
         match installed {
             Some(installed) => picker.set_installed(agents, installed, lang),
@@ -123,6 +174,86 @@ impl Picker {
             }
         }
         picker
+    }
+
+    pub fn with_preview_anchor(mut self, anchor: Option<PreviewAnchor>) -> Self {
+        self.preview_anchor = anchor;
+        self
+    }
+
+    pub fn is_relay(&self) -> bool {
+        matches!(self.mode, Mode::Relay { .. })
+    }
+
+    pub fn cycle_slice(&mut self) {
+        self.slice_preset = match self.slice_preset {
+            SlicePreset::Smart => SlicePreset::Last5,
+            SlicePreset::Last5 => SlicePreset::Last15,
+            SlicePreset::Last15 => SlicePreset::Last30,
+            SlicePreset::Last30 => {
+                if self.preview_anchor.is_some() {
+                    SlicePreset::FromPreviewTop
+                } else {
+                    SlicePreset::Full
+                }
+            }
+            SlicePreset::FromPreviewTop => SlicePreset::Full,
+            SlicePreset::Full => SlicePreset::Smart,
+        };
+    }
+
+    /// Rejects pastes that would exceed `NOTE_DRAFT_MAX` atomically so secrets are never pre-cut.
+    pub fn paste(&mut self, text: &str) -> bool {
+        let Some(draft) = self.editing_note.as_mut() else {
+            return false;
+        };
+        let cleaned = one_line(text);
+        if draft.chars().count() + cleaned.chars().count() > NOTE_DRAFT_MAX {
+            self.note_limit_notice = true;
+            return false;
+        }
+        draft.push_str(&cleaned);
+        self.note_limit_notice = false;
+        true
+    }
+
+    pub fn activate_pill(&mut self, action: PillAction) {
+        if !self.is_relay() {
+            return;
+        }
+        match action {
+            PillAction::Note => {
+                self.editing_note = Some(self.note.clone().unwrap_or_default());
+                self.note_limit_notice = false;
+            }
+            PillAction::Slice => self.cycle_slice(),
+            PillAction::Folder => self.folder_current = !self.folder_current,
+        }
+    }
+
+    pub fn handoff_options(&self, stage_bundle: bool) -> (HandoffOptions, Option<PreviewAnchor>) {
+        let (slice, anchor) = match self.slice_preset {
+            SlicePreset::Smart => (HandoffSlice::Smart, None),
+            SlicePreset::Last5 => (HandoffSlice::Last(5), None),
+            SlicePreset::Last15 => (HandoffSlice::Last(15), None),
+            SlicePreset::Last30 => (HandoffSlice::Last(30), None),
+            SlicePreset::FromPreviewTop => (HandoffSlice::Smart, self.preview_anchor.clone()),
+            SlicePreset::Full => (HandoffSlice::Full, None),
+        };
+        let folder_mode = if self.folder_current {
+            TargetFolderMode::Current
+        } else {
+            TargetFolderMode::Session
+        };
+        (
+            HandoffOptions {
+                slice,
+                note: self.note.clone(),
+                folder_mode,
+                stage_bundle,
+            },
+            anchor,
+        )
     }
 
     /// Enables the cards whose agent is installed; the highlight moves to the first enabled card
@@ -183,8 +314,72 @@ impl Picker {
         if code == KeyCode::Char('c') && mods == KeyModifiers::CONTROL {
             return Picked::Quit;
         }
+        if let Some(mut draft) = self.editing_note.take() {
+            match (code, mods) {
+                (KeyCode::Esc, _) => {
+                    self.note_limit_notice = false;
+                    return Picked::Stay(true);
+                }
+                (KeyCode::Enter, _) => {
+                    let trimmed = draft.trim();
+                    self.note = (!trimmed.is_empty()).then(|| trimmed.to_string());
+                    self.note_limit_notice = false;
+                    return Picked::Stay(true);
+                }
+                (KeyCode::Backspace, _) => {
+                    draft.pop();
+                    self.note_limit_notice = false;
+                }
+                (KeyCode::Char('u'), KeyModifiers::CONTROL) => {
+                    draft.clear();
+                    self.note_limit_notice = false;
+                }
+                (KeyCode::Char('w'), KeyModifiers::CONTROL) => {
+                    let trimmed_end = draft.trim_end().len();
+                    draft.truncate(trimmed_end);
+                    let cut = draft.rfind(char::is_whitespace).map_or(0, |i| {
+                        i + draft[i..].chars().next().map_or(1, char::len_utf8)
+                    });
+                    draft.truncate(cut);
+                    self.note_limit_notice = false;
+                }
+                (KeyCode::Char(ch), m)
+                    if !ch.is_control() && (m - KeyModifiers::SHIFT).is_empty() =>
+                {
+                    if draft.chars().count() >= NOTE_DRAFT_MAX {
+                        self.note_limit_notice = true;
+                    } else {
+                        draft.push(ch);
+                        self.note_limit_notice = false;
+                    }
+                }
+                _ => {}
+            }
+            self.editing_note = Some(draft);
+            return Picked::Stay(true);
+        }
         if code == KeyCode::Esc {
             return Picked::Back;
+        }
+        if self.is_relay()
+            && let KeyCode::Char(ch) = code
+            && (mods - KeyModifiers::SHIFT).is_empty()
+        {
+            match ch.to_ascii_lowercase() {
+                'n' => {
+                    self.activate_pill(PillAction::Note);
+                    return Picked::Stay(true);
+                }
+                's' => {
+                    self.activate_pill(PillAction::Slice);
+                    return Picked::Stay(true);
+                }
+                'd' => {
+                    self.activate_pill(PillAction::Folder);
+                    return Picked::Stay(true);
+                }
+                _ => {}
+            }
         }
         if let KeyCode::Char(c @ '1'..='9') = code
             && (mods - KeyModifiers::SHIFT).is_empty()
@@ -237,6 +432,12 @@ impl Picker {
 
     /// The footer line shown before a choice (FR-018).
     fn notice(&self, lang: &I18n) -> String {
+        if self.note_limit_notice {
+            return lang.t("picker-note-limit");
+        }
+        if let Some(status) = &self.status_notice {
+            return status.clone();
+        }
         if self.checking {
             return lang.t("picker-checking");
         }
@@ -278,8 +479,10 @@ impl Picker {
         still: bool,
         now: Instant,
     ) {
+        let render_started = Instant::now();
         self.modal_rect = None;
         self.card_rects.clear();
+        self.pill_rects.clear();
         if area.is_empty() {
             return;
         }
@@ -294,6 +497,15 @@ impl Picker {
                 Rect::new(area.x, area.y, area.width, 1),
             );
             let help = lang.t_args("picker-help", &[("last", self.cards.len().max(1).into())]);
+            if self.is_relay() && area.height >= 4 {
+                self.render_relay_bar(
+                    frame,
+                    Rect::new(area.x, bottom.saturating_sub(2), area.width, 1),
+                    lang,
+                    theme,
+                    true,
+                );
+            }
             if area.height >= 3 {
                 frame.render_widget(
                     Paragraph::new(line(&self.notice(lang))),
@@ -302,11 +514,15 @@ impl Picker {
             }
             if area.height >= 2 {
                 frame.render_widget(
-                    Paragraph::new(line(&help).dim()),
+                    Paragraph::new(line(&help)),
                     Rect::new(area.x, bottom, area.width, 1),
                 );
             }
             self.render_compact(frame, area, theme);
+            if !still {
+                let ms = render_started.elapsed().as_secs_f64() * 1000.0;
+                self.frame_max_ms = Some(self.frame_max_ms.map_or(ms, |m| m.max(ms)));
+            }
             return;
         }
 
@@ -393,12 +609,142 @@ impl Picker {
                 Rect::new(inner.x, notice_y, inner.width, 1),
             );
         }
+        let has_bar = self.is_relay() && inner.height >= 5;
+        let bar_y = if has_bar {
+            let y = notice_y.saturating_sub(1);
+            self.render_relay_bar(
+                frame,
+                Rect::new(inner.x, y, inner.width, 1),
+                lang,
+                theme,
+                false,
+            );
+            y
+        } else {
+            notice_y
+        };
         let cards_top = if modal_mode { inner.y + 1 } else { inner.y + 2 };
         let cards_bottom =
-            notice_y.saturating_sub(usize::from(modal_mode && inner.height >= 12) as u16);
+            bar_y.saturating_sub(usize::from(modal_mode && inner.height >= 13) as u16);
         let cards_h = cards_bottom.saturating_sub(cards_top);
         let cards_area = Rect::new(inner.x, cards_top, inner.width, cards_h);
         self.render_cards(frame, cards_area, lang, theme, still, now);
+        if !still {
+            let ms = render_started.elapsed().as_secs_f64() * 1000.0;
+            self.frame_max_ms = Some(self.frame_max_ms.map_or(ms, |m| m.max(ms)));
+        }
+    }
+
+    fn render_relay_bar(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        lang: &I18n,
+        theme: &Theme,
+        compact: bool,
+    ) {
+        if area.is_empty() {
+            return;
+        }
+        let w = usize::from(area.width);
+        if let Some(draft) = &self.editing_note {
+            let label = format!("{} ", lang.t("picker-note-label"));
+            let hint = if draft.is_empty() {
+                lang.t("picker-note-hint")
+            } else {
+                String::new()
+            };
+            let used_w = sessiontower_core::text::width(&label);
+            let shown_draft = truncate(draft, w.saturating_sub(used_w + 1));
+            let mut spans = vec![
+                Span::styled(label, theme.accent_style().add_modifier(Modifier::BOLD)),
+                Span::raw(shown_draft),
+            ];
+            if !hint.is_empty() {
+                let rem = w.saturating_sub(used_w + 2);
+                spans.push(Span::styled(truncate(&hint, rem), theme.muted_style()));
+            } else {
+                spans.push(Span::styled("_", theme.accent_style()));
+            }
+            frame.render_widget(Paragraph::new(Line::from(spans)), area);
+            return;
+        }
+
+        let note_text = match &self.note {
+            Some(n) => format!(
+                "{}: {}",
+                lang.t("picker-pill-note"),
+                truncate(&terminal_line(n), 18)
+            ),
+            None => lang.t("picker-pill-note"),
+        };
+        let slice_text = format!(
+            "{}: {}",
+            lang.t("picker-pill-slice"),
+            self.slice_preset.label(lang)
+        );
+        let folder_val = if self.folder_current {
+            lang.t("picker-folder-current")
+        } else {
+            lang.t("picker-folder-session")
+        };
+        let folder_text = format!("{}: {folder_val}", lang.t("picker-pill-folder"));
+
+        if compact {
+            let joined = format!("[{note_text}]  [{slice_text}]  [{folder_text}]");
+            frame.render_widget(
+                Paragraph::new(Line::from(Span::styled(
+                    truncate(&joined, w),
+                    theme.muted_style(),
+                ))),
+                area,
+            );
+            return;
+        }
+
+        let pills = [
+            (
+                PillAction::Note,
+                format!("[{note_text}]"),
+                self.note.is_some(),
+            ),
+            (
+                PillAction::Slice,
+                format!("[{slice_text}]"),
+                self.slice_preset != SlicePreset::Smart,
+            ),
+            (
+                PillAction::Folder,
+                format!("[{folder_text}]"),
+                self.folder_current,
+            ),
+        ];
+        let mut x = area.x;
+        let mut spans = Vec::new();
+        for (idx, (action, label, active)) in pills.into_iter().enumerate() {
+            if idx > 0 {
+                if x.saturating_add(2) > area.right() {
+                    break;
+                }
+                spans.push(Span::raw("  "));
+                x += 2;
+            }
+            let avail = usize::from(area.right().saturating_sub(x));
+            if avail == 0 {
+                break;
+            }
+            let shown = truncate(&label, avail);
+            let pw = sessiontower_core::text::width(&shown) as u16;
+            let style = if active {
+                theme.accent_style().add_modifier(Modifier::BOLD)
+            } else {
+                theme.muted_style()
+            };
+            self.pill_rects.push((Rect::new(x, area.y, pw, 1), action));
+            spans.push(Span::styled(shown, style));
+            x = x.saturating_add(pw);
+        }
+        frame.render_widget(Paragraph::new(Line::from(spans)), area);
     }
 
     fn render_compact(&mut self, frame: &mut Frame, area: Rect, theme: &Theme) {
@@ -450,7 +796,6 @@ impl Picker {
             Mode::New { .. } => lang.t("picker-card-new"),
         };
         let t = now.saturating_duration_since(self.opened).as_secs_f32();
-        let started = Instant::now();
         for (i, card) in self.cards.iter_mut().enumerate() {
             let x = area.x + i as u16 * (card_w + gap);
             let rect = Rect::new(x, top, card_w, height);
@@ -532,10 +877,6 @@ impl Picker {
                 color,
                 theme,
             );
-        }
-        if !still {
-            let ms = started.elapsed().as_secs_f64() * 1000.0;
-            self.frame_max_ms = Some(self.frame_max_ms.map_or(ms, |m| m.max(ms)));
         }
     }
 }

@@ -6,7 +6,7 @@ mod markdown;
 mod memory;
 mod osc;
 mod picker;
-mod preview;
+pub(crate) mod preview;
 #[cfg(test)]
 mod probe;
 pub(crate) mod theme;
@@ -15,7 +15,7 @@ pub(crate) use app::Outcome;
 
 use crate::cmd::{Context, new, relay, resume};
 use crossterm::{
-    event::{DisableMouseCapture, EnableMouseCapture},
+    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -68,9 +68,12 @@ pub(crate) fn run(ctx: &mut Context, script: Option<&Path>, started: Instant) ->
     }
     match result {
         Ok(app::Outcome::Resume(reference)) => resume::run(ctx, &reference, false),
-        Ok(app::Outcome::Relay { reference, to }) => {
-            relay::run(ctx, Some(&reference), Some(to), false, false, false, false)
-        }
+        Ok(app::Outcome::Relay {
+            reference,
+            to,
+            options,
+            preview_anchor,
+        }) => relay::run_from_tui(ctx, &reference, to, &options, preview_anchor.as_ref()),
         Ok(app::Outcome::New { agent, cwd }) => new::start(ctx, agent, &cwd, false),
         Ok(app::Outcome::Quit) => ExitCode::SUCCESS,
         Ok(app::Outcome::NoAgents) => {
@@ -101,7 +104,7 @@ fn interactive(ctx: &mut Context, started: Instant) -> io::Result<app::Outcome> 
         let mut app = app::App::new(ctx, started);
         let enable_mouse = std::rc::Rc::clone(&mouse_captured);
         let result = app.interact(&mut terminal, || {
-            execute!(io::stdout(), EnableMouseCapture)?;
+            execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste)?;
             enable_mouse.set(true);
             Ok(())
         });
@@ -120,7 +123,7 @@ struct RestoreTerminal {
 impl Drop for RestoreTerminal {
     fn drop(&mut self) {
         if self.mouse_captured.get() {
-            let _ = execute!(io::stdout(), DisableMouseCapture);
+            let _ = execute!(io::stdout(), DisableBracketedPaste, DisableMouseCapture);
         }
         let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
         let _ = disable_raw_mode();

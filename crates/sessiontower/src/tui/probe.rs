@@ -966,3 +966,102 @@ fn probe_visual_snapshots_for_wide_markdown_and_korean_columns() {
             .is_some_and(|p| p.modal_rect.is_some())
     );
 }
+
+#[test]
+fn probe_us2_relay_picker_controls_layouts_and_paste_limit() {
+    let corpus = AdversarialCorpus::build();
+    let sizes = [
+        // Compact (< 80x24)
+        (70u16, 20u16),
+        (92, 20),
+        (79, 30),
+        // Modal (>= 92x27)
+        (92, 27),
+        (104, 30),
+        (120, 36),
+        // Standard (remaining >= 80x24)
+        (80, 24),
+        (91, 26),
+        (92, 24),
+        (92, 26),
+        (90, 30),
+    ];
+
+    for lang in ["en", "ko", "ja", "zh", "es"] {
+        let ctx = make_ctx(&corpus.home, lang, true);
+        let mut probe = Probe::new(
+            &ctx,
+            corpus.sessions.clone(),
+            104,
+            30,
+            Some(Background::Rgb([0x24, 0x27, 0x3a])),
+        );
+        probe.app.probe_set_all_available();
+        assert!(probe.app.select_reference("claude:latest-huge-markdown"));
+        probe.open_and_settle();
+
+        // Open Relay picker with visible Preview -> FromPreviewTop must be included in cycle.
+        probe.press(KeyCode::Tab, KeyModifiers::NONE);
+        assert!(
+            probe
+                .app
+                .picker
+                .as_ref()
+                .and_then(|p| p.preview_anchor.as_ref())
+                .is_some(),
+            "expected PreviewAnchor when preview is visible"
+        );
+
+        // Cycle slice via s, toggle folder via d, test note limit + atomic paste rejection.
+        for _ in 0..6 {
+            probe.press(KeyCode::Char('s'), KeyModifiers::NONE);
+        }
+        probe.press(KeyCode::Char('d'), KeyModifiers::NONE);
+        assert!(probe.app.picker.as_ref().unwrap().folder_current);
+
+        // Enter note edit mode, type short text, reject oversized paste atomically.
+        probe.press(KeyCode::Char('n'), KeyModifiers::NONE);
+        probe.type_str("keep API");
+        let huge_paste = "p".repeat(5000);
+        let rejected = !probe.app.picker.as_mut().unwrap().paste(&huge_paste);
+        assert!(rejected, "oversized paste must be rejected atomically");
+        assert_eq!(
+            probe.app.picker.as_ref().unwrap().editing_note.as_deref(),
+            Some("keep API")
+        );
+        assert!(probe.app.picker.as_ref().unwrap().note_limit_notice);
+        probe.press(KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(
+            probe.app.picker.as_ref().unwrap().note.as_deref(),
+            Some("keep API")
+        );
+
+        // Live Ctrl+L preserves note/slice/folder.
+        probe.press(KeyCode::Char('l'), KeyModifiers::CONTROL);
+        assert_eq!(
+            probe.app.picker.as_ref().unwrap().note.as_deref(),
+            Some("keep API")
+        );
+
+        // Check exhaustive layouts with active pill controls.
+        for &(w, h) in &sizes {
+            probe.resize(w, h);
+            probe.assert_frame_invariants();
+        }
+        probe.press(KeyCode::Esc, KeyModifiers::NONE);
+    }
+
+    // Hidden preview omits FromPreviewTop anchor.
+    let ctx = make_ctx(&corpus.home, "en", true);
+    let mut hidden = Probe::new(
+        &ctx,
+        corpus.sessions.clone(),
+        104,
+        30,
+        Some(Background::Dark),
+    );
+    hidden.open_and_settle();
+    hidden.press(KeyCode::Char('t'), KeyModifiers::CONTROL); // hide preview
+    hidden.press(KeyCode::Tab, KeyModifiers::NONE);
+    assert!(hidden.app.picker.as_ref().unwrap().preview_anchor.is_none());
+}

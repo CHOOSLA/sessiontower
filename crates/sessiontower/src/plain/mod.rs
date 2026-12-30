@@ -7,6 +7,7 @@ use crate::cmd::{Context, show};
 use crate::tui::{Outcome, list::elapsed};
 use sessiontower_core::{
     config::agent_installed,
+    handoff::{HandoffOptions, HandoffSlice, TargetFolderMode},
     launch::resume_available,
     model::{AgentId, AgentSpec, ListScope, Session, UNTITLED},
     search::{Query, search},
@@ -143,10 +144,17 @@ fn act(
         match answer.as_str() {
             "r" => return Ok(Some(Outcome::Resume(session.reference()))),
             "t" => {
-                if let Some(to) = choose_agent(ctx, input, out, Some(session.agent))? {
+                let mut opts = HandoffOptions {
+                    stage_bundle: ctx.config.relay.stage_bundle,
+                    ..Default::default()
+                };
+                if let Some(to) = choose_agent_for_relay(ctx, input, out, session.agent, &mut opts)?
+                {
                     return Ok(Some(Outcome::Relay {
                         reference: session.reference(),
                         to,
+                        options: opts,
+                        preview_anchor: None,
                     }));
                 }
             }
@@ -195,24 +203,7 @@ fn choose_agent(
     } else {
         "plain-new-with"
     };
-    writeln!(out, "{}", lang.t(heading))?;
-    for (i, (agent, enabled)) in order.iter().zip(&enabled).enumerate() {
-        let note = if !enabled {
-            Some(lang.t("picker-not-installed"))
-        } else if Some(agent.id) == source {
-            Some(lang.t("picker-same-agent"))
-        } else {
-            None
-        };
-        match note {
-            Some(note) => writeln!(out, "{}. {} · {note}", i + 1, agent.display_name)?,
-            None => writeln!(out, "{}. {}", i + 1, agent.display_name)?,
-        }
-    }
-    // Before the choice, as in the card picker (FR-018).
-    if source.is_some() {
-        writeln!(out, "{}", lang.t("plain-relay-notice"))?;
-    }
+    print_agents(out, lang, heading, &order, &enabled, source)?;
     loop {
         let Some(answer) = ask(out, input, &lang.t("plain-agent-choose"))? else {
             return Ok(None);
@@ -231,6 +222,140 @@ fn choose_agent(
                 )
             )?,
             None => writeln!(out, "{}", lang.t("plain-invalid"))?,
+        }
+    }
+}
+
+fn print_agents(
+    out: &mut dyn Write,
+    lang: &sessiontower_core::i18n::I18n,
+    heading: &str,
+    order: &[&AgentSpec],
+    enabled: &[bool],
+    source: Option<AgentId>,
+) -> io::Result<()> {
+    writeln!(out, "{}", lang.t(heading))?;
+    for (i, (agent, enabled)) in order.iter().zip(enabled).enumerate() {
+        let note = if !enabled {
+            Some(lang.t("picker-not-installed"))
+        } else if Some(agent.id) == source {
+            Some(lang.t("picker-same-agent"))
+        } else {
+            None
+        };
+        match note {
+            Some(note) => writeln!(out, "{}. {} · {note}", i + 1, agent.display_name)?,
+            None => writeln!(out, "{}. {}", i + 1, agent.display_name)?,
+        }
+    }
+    // Before the choice, as in the card picker (FR-018).
+    if source.is_some() {
+        writeln!(out, "{}", lang.t("plain-relay-notice"))?;
+    }
+    Ok(())
+}
+
+fn choose_agent_for_relay(
+    ctx: &Context,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    source: AgentId,
+    opts: &mut HandoffOptions,
+) -> io::Result<Option<AgentId>> {
+    let lang = &ctx.lang;
+    let order: Vec<&AgentSpec> = AgentId::ALL
+        .into_iter()
+        .filter(|id| *id != source)
+        .chain([source])
+        .filter_map(|id| ctx.agents.iter().find(|a| a.id == id))
+        .collect();
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let use_shell = ctx.config.launch.use_shell;
+    let enabled: Vec<bool> = order
+        .iter()
+        .map(|agent| resume_available(&agent.start_cmd, &ctx.env, &cwd, use_shell))
+        .collect();
+    print_agents(out, lang, "plain-relay-to", &order, &enabled, Some(source))?;
+    loop {
+        let Some(answer) = ask(out, input, &lang.t("plain-relay-choose"))? else {
+            return Ok(None);
+        };
+        match answer.as_str() {
+            "b" | "" => return Ok(None),
+            "n" => {
+                let Some(note) = ask(out, input, &lang.t("plain-note-prompt"))? else {
+                    return Ok(None);
+                };
+                if note.is_empty() {
+                    opts.note = None;
+                    writeln!(out, "{}", lang.t("plain-note-cleared"))?;
+                } else {
+                    writeln!(
+                        out,
+                        "{}",
+                        lang.t_args("plain-note-saved", &[("note", terminal_line(&note).into())])
+                    )?;
+                    opts.note = Some(note);
+                }
+            }
+            "s" => {
+                let Some(choice) = ask(out, input, &lang.t("plain-slice-prompt"))? else {
+                    return Ok(None);
+                };
+                let (slice, label) = match choice.as_str() {
+                    "1" => (HandoffSlice::Smart, lang.t("picker-slice-smart")),
+                    "2" => (
+                        HandoffSlice::Last(5),
+                        lang.t_args("picker-slice-last", &[("count", 5u64.into())]),
+                    ),
+                    "3" => (
+                        HandoffSlice::Last(15),
+                        lang.t_args("picker-slice-last", &[("count", 15u64.into())]),
+                    ),
+                    "4" => (
+                        HandoffSlice::Last(30),
+                        lang.t_args("picker-slice-last", &[("count", 30u64.into())]),
+                    ),
+                    "5" => (HandoffSlice::Full, lang.t("picker-slice-full")),
+                    "b" | "" => continue,
+                    _ => {
+                        writeln!(out, "{}", lang.t("plain-invalid"))?;
+                        continue;
+                    }
+                };
+                opts.slice = slice;
+                writeln!(
+                    out,
+                    "{}",
+                    lang.t_args("plain-slice-set", &[("slice", label.into())])
+                )?;
+            }
+            "d" => {
+                let label = if opts.folder_mode == TargetFolderMode::Session {
+                    opts.folder_mode = TargetFolderMode::Current;
+                    lang.t("picker-folder-current")
+                } else {
+                    opts.folder_mode = TargetFolderMode::Session;
+                    lang.t("picker-folder-session")
+                };
+                writeln!(
+                    out,
+                    "{}",
+                    lang.t_args("plain-folder-set", &[("folder", label.into())])
+                )?;
+            }
+            other => match number(other, order.len()) {
+                Some(i) if enabled[i] => return Ok(Some(order[i].id)),
+                Some(i) => writeln!(
+                    out,
+                    "{}",
+                    lang.t_args(
+                        "picker-disabled",
+                        &[("agent", order[i].display_name.as_str().into())]
+                    )
+                )?,
+                None => writeln!(out, "{}", lang.t("plain-invalid"))?,
+            },
         }
     }
 }

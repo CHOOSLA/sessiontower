@@ -1,7 +1,7 @@
 use super::{
     list, memory, osc,
     picker::{self, Picked, Picker},
-    preview::Preview,
+    preview::{Preview, PreviewAnchor},
     theme::{self, Theme},
 };
 use crate::cmd::{Context, refresh_index};
@@ -12,6 +12,7 @@ use crossterm::event::{
 use ratatui::{Terminal, backend::Backend, layout::Rect};
 use sessiontower_core::{
     config::{Action, KeySpec, agent_installed},
+    handoff::HandoffOptions,
     i18n::I18n,
     index::{Refresh, Warm},
     launch::{program_available, program_of},
@@ -32,8 +33,16 @@ pub(super) const TICK: Duration = Duration::from_millis(25);
 pub(crate) enum Outcome {
     Quit,
     Resume(String),
-    Relay { reference: String, to: AgentId },
-    New { agent: AgentId, cwd: PathBuf },
+    Relay {
+        reference: String,
+        to: AgentId,
+        options: HandoffOptions,
+        preview_anchor: Option<PreviewAnchor>,
+    },
+    New {
+        agent: AgentId,
+        cwd: PathBuf,
+    },
     NoAgents,
 }
 
@@ -284,14 +293,21 @@ impl<'a> App<'a> {
         let art = |id| ctx.config.art(id, &ctx.env);
         let availability = self.availability.clone();
         let installed = availability.map(|found| installed(found, relay));
-        self.picker = Some(Picker::new(
+        let anchor = if relay {
+            self.preview.top_turns_from_end()
+        } else {
+            None
+        };
+        let picker = Picker::new(
             &ctx.agents,
             &art,
             mode,
             installed.as_ref().map(|f| f as &dyn Fn(&AgentSpec) -> bool),
             &self.lang,
             now,
-        ));
+        )
+        .with_preview_anchor(anchor);
+        self.picker = Some(picker);
         true
     }
 
@@ -503,6 +519,21 @@ impl<'a> App<'a> {
                         self.draw(terminal)?;
                     }
                 }
+                Event::Paste(text) => {
+                    if let Some(picker) = self.picker.as_mut() {
+                        if picker.editing_note.is_some() {
+                            picker.paste(&text);
+                            self.draw(terminal)?;
+                        }
+                    } else if self.focus == Focus::List {
+                        let cleaned = sessiontower_core::text::one_line(&text);
+                        if !cleaned.is_empty() {
+                            self.filter.push_str(&cleaned);
+                            self.refilter();
+                            self.draw(terminal)?;
+                        }
+                    }
+                }
                 Event::Resize(_, _) => self.draw(terminal)?,
                 _ => {}
             }
@@ -535,6 +566,15 @@ impl<'a> App<'a> {
                     return (None, true);
                 }
                 MouseEventKind::Down(MouseButton::Left) => {
+                    if let Some((_, action)) = picker
+                        .pill_rects
+                        .iter()
+                        .find(|(rect, _)| contains(*rect, col, row))
+                        .copied()
+                    {
+                        picker.activate_pill(action);
+                        return (None, true);
+                    }
                     if let Some((_, idx)) = picker
                         .card_rects
                         .iter()
@@ -546,10 +586,15 @@ impl<'a> App<'a> {
                         {
                             let to = card.agent;
                             let picker = self.picker.take().expect("picker is open");
+                            let (options, preview_anchor) =
+                                picker.handoff_options(self.ctx.config.relay.stage_bundle);
                             let outcome = match picker.mode {
-                                picker::Mode::Relay { reference, .. } => {
-                                    Outcome::Relay { reference, to }
-                                }
+                                picker::Mode::Relay { reference, .. } => Outcome::Relay {
+                                    reference,
+                                    to,
+                                    options,
+                                    preview_anchor,
+                                },
                                 picker::Mode::New { cwd } => Outcome::New { agent: to, cwd },
                             };
                             return (Some(outcome), false);
@@ -730,8 +775,15 @@ impl<'a> App<'a> {
                 Picked::Quit => (Some(Outcome::Quit), false),
                 Picked::Choose(to) => {
                     let picker = self.picker.take().expect("picker is open");
+                    let (options, preview_anchor) =
+                        picker.handoff_options(self.ctx.config.relay.stage_bundle);
                     let outcome = match picker.mode {
-                        picker::Mode::Relay { reference, .. } => Outcome::Relay { reference, to },
+                        picker::Mode::Relay { reference, .. } => Outcome::Relay {
+                            reference,
+                            to,
+                            options,
+                            preview_anchor,
+                        },
                         picker::Mode::New { cwd } => Outcome::New { agent: to, cwd },
                     };
                     (Some(outcome), false)
@@ -1361,7 +1413,9 @@ mod tests {
             outcome,
             Some(Outcome::Relay {
                 reference: "claude:bbb".into(),
-                to: AgentId::Codex
+                to: AgentId::Codex,
+                options: HandoffOptions::default(),
+                preview_anchor: None,
             })
         );
         // Tab + Enter chooses the highlighted first card.

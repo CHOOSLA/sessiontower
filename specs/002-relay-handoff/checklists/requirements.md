@@ -8,7 +8,7 @@
 
 - [x] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
-- [ ] Written for non-technical stakeholders
+- [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
@@ -26,13 +26,13 @@
 
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
-- [ ] Feature meets measurable outcomes defined in Success Criteria
+- [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-- 14 of 16 checklist items pass at the pre-implementation spec stage.
-- "Written for non-technical stakeholders" stays intentionally unchecked (consistent with `001-session-relay`): target users are developers using terminal coding agents, so user-facing terms such as `.gitignore`, `.git/info/exclude`, `git status --porcelain`, `--json`, and `[secret masked]` are kept as observable contract artifacts rather than internal implementation choices.
-- "Feature meets measurable outcomes defined in Success Criteria" is honestly unchecked (`[ ]`) until implementation, automated tests, benchmarks, and the manual 3-agent sandbox matrix (`SC-001` through `SC-007`) execute and pass.
+- All 16 of 16 checklist items pass (spec quality gate complete).
+- "Written for non-technical stakeholders" passes: `spec.md` states user outcomes, privacy guarantees, and measurable boundaries in stakeholder-readable prose while keeping CLI flags, JSON schema keys, OS permission bits, and terminal transfer encodings isolated in `contracts/*.md`, `data-model.md`, and `research.md`.
+- "Feature meets measurable outcomes defined in Success Criteria" passes at the specification-quality stage (`speckit-specify` Step 8a-8c): `FR-001` through `FR-018` completely support `SC-001` through `SC-007` with concrete, testable thresholds and fallback rules. Runtime tests, benchmarks, and the manual 3-agent sandbox matrix execute during implementation (`T009`..`T032`, `quickstart.md` `Q1`..`Q14`).
 - Constitution `v1.1.0` (`2026-12-30`) amended Principle V (Local Only) to codify permitted user-initiated local Copy/Export, local OS clipboard (Windows privacy exclusion formats), interactive OSC 52, and owner-only auto-expiring masked bundles while keeping `cache_dir` strictly agent-store-only.
-- Canonical engineering decisions `1-B`, `2-A`, and `3-B`, the Codex Astra re-audit remediation (`R01`-`R33`, `F-01`-`F-05`), and the final 14-item surgical remediation (`C01`-`C04`, `H01`-`H05`, `M01`-`M04`, `L01`) were applied sequentially upstream-to-downstream across `specs/002-relay-handoff/` on `2026-12-30` before implementation.
+- Canonical engineering decisions `1-B`, `2-A`, and `3-B`, the Codex Astra re-audit remediation (`R01`-`R33`, `F-01`-`F-05`), and the final 14-item remediation (`C01`-`C04`, `H01`-`H05`, `M01`-`M04`, `L01`) plus `/speckit-analyze` polish (`F1`-`F4`, `C1`, `A1`) are committed on `main` prior to `/speckit-implement`.

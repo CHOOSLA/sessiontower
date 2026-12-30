@@ -2,11 +2,15 @@
 //! or start another agent on a session.
 
 use super::Context;
+use crate::clipboard::{ClipboardMethod, CopyEnv, SystemClipboardBackend, copy_with_backend};
 use serde_json::json;
 use sessiontower_core::{
     adapters::adapter,
     config::Os,
-    handoff::{self, DeleteOutcome, HandoffOptions, HandoffRegistry, HandoffSlice, StagingMode},
+    handoff::{
+        self, DeleteOutcome, ExportError, ExportTarget, HandoffOptions, HandoffRegistry,
+        HandoffSlice, StagingMode, TargetFolderMode,
+    },
     launch::{self, resume_available},
     mask::Masker,
     model::{AgentId, AgentSpec, Session},
@@ -17,21 +21,33 @@ use sessiontower_core::{
     state,
     text::terminal_line,
 };
-use std::{path::Path, process::ExitCode};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
-pub(crate) fn run(
-    ctx: &Context,
-    reference: Option<&str>,
-    to: Option<AgentId>,
-    no_bundle: bool,
-    print: bool,
-    clean: bool,
-    json_out: bool,
-) -> ExitCode {
-    if clean {
-        return run_clean(ctx, json_out);
+pub(crate) struct RelayArgs<'a> {
+    pub reference: Option<&'a str>,
+    pub to: Option<AgentId>,
+    pub copy: bool,
+    pub output: Option<Option<PathBuf>>,
+    pub note: Option<String>,
+    pub last: Option<usize>,
+    pub from_turn: Option<usize>,
+    pub full: bool,
+    pub cwd: Option<&'a str>,
+    pub no_bundle: bool,
+    pub print: bool,
+    pub clean: bool,
+    pub json: bool,
+}
+
+pub(crate) fn run(ctx: &Context, args: RelayArgs<'_>) -> ExitCode {
+    if args.clean {
+        return run_clean(ctx, args.json);
     }
-    if json_out && !print {
+    if args.to.is_some() && args.json && !args.print {
         return ctx.error(
             2,
             "usage",
@@ -39,23 +55,305 @@ pub(crate) fn run(
             true,
         );
     }
-    let (Some(reference), Some(to)) = (reference, to) else {
-        return ctx.error(2, "usage", &ctx.lang.t("show-usage"), json_out);
+    if (args.print || args.no_bundle) && args.to.is_none() {
+        return ctx.error(
+            2,
+            "usage",
+            "--print and --no-bundle require --to <agent>",
+            args.json,
+        );
+    }
+    let Some(reference) = args.reference else {
+        return ctx.error(2, "usage", &ctx.lang.t("show-usage"), args.json);
+    };
+    let slice = match (args.last, args.from_turn, args.full) {
+        (Some(n), None, false) => HandoffSlice::Last(n),
+        (None, Some(n), false) => HandoffSlice::FromTurn(n),
+        (None, None, true) => HandoffSlice::Full,
+        (None, None, false) => HandoffSlice::Smart,
+        _ => {
+            return ctx.error(
+                2,
+                "usage",
+                "choose at most one of --last, --from-turn, or --full",
+                args.json,
+            );
+        }
+    };
+    let folder_mode = match args.cwd {
+        None | Some("session") => TargetFolderMode::Session,
+        Some("here") => TargetFolderMode::Current,
+        Some(p) => {
+            let path = PathBuf::from(p);
+            if !path.is_dir() {
+                let msg = ctx.lang.t_args(
+                    "new-folder-missing",
+                    &[("folder", terminal_line(&path.to_string_lossy()).into())],
+                );
+                return ctx.error(1, "folder_missing", &msg, args.json);
+            }
+            TargetFolderMode::Path(path)
+        }
     };
     let Ok(masker) = Masker::new(&ctx.config.relay.extra_secret_patterns) else {
-        return ctx.error(1, "masking_failed", &ctx.lang.t("masking-failed"), json_out);
+        return ctx.error(
+            1,
+            "masking_failed",
+            &ctx.lang.t("masking-failed"),
+            args.json,
+        );
     };
     let refresh = ctx.refresh();
     let opts = HandoffOptions {
-        slice: HandoffSlice::Smart,
-        note: None,
-        folder_mode: handoff::TargetFolderMode::Session,
-        stage_bundle: ctx.config.relay.stage_bundle && !no_bundle,
+        slice,
+        note: args.note.filter(|s| !s.trim().is_empty()),
+        folder_mode,
+        stage_bundle: ctx.config.relay.stage_bundle && !args.no_bundle,
     };
-    match ctx.resolve(&refresh.sessions, reference, Some(&masker), json_out) {
-        Ok(session) => selected_with_options(ctx, session, to, &masker, &opts, print, json_out),
-        Err(status) => status,
+    let session = match ctx.resolve(&refresh.sessions, reference, Some(&masker), args.json) {
+        Ok(s) => s,
+        Err(status) => return status,
+    };
+    if let Some(to) = args.to {
+        return selected_with_options(ctx, session, to, &masker, &opts, args.print, args.json);
     }
+    if args.copy {
+        return run_copy(ctx, session, &masker, &opts, args.json);
+    }
+    if let Some(explicit_opt) = args.output {
+        return run_output(ctx, session, &masker, &opts, explicit_opt, args.json);
+    }
+    ctx.error(
+        2,
+        "usage",
+        "choose one of --to, --copy, --output, or --clean",
+        args.json,
+    )
+}
+
+fn export_target_dir<'a>(
+    ctx: &'a Context,
+    session: &'a Session,
+    folder_mode: &'a TargetFolderMode,
+    cur_dir: &'a Path,
+) -> &'a Path {
+    match folder_mode {
+        TargetFolderMode::Session => session.cwd.as_deref().unwrap_or(ctx.env.home.as_path()),
+        TargetFolderMode::Current => cur_dir,
+        TargetFolderMode::Path(p) => p.as_path(),
+    }
+}
+
+fn export_error(ctx: &Context, err: ExportError, json_out: bool) -> ExitCode {
+    match err {
+        ExportError::AlreadyExists(p) => {
+            let msg = ctx.lang.t_args(
+                "picker-export-error",
+                &[(
+                    "detail",
+                    format!("{} already exists", terminal_line(&p.to_string_lossy())).into(),
+                )],
+            );
+            ctx.error(1, "export_exists", &msg, json_out)
+        }
+        ExportError::UnsafeWriteTarget(detail) => {
+            let msg = ctx.lang.t_args(
+                "picker-export-error",
+                &[("detail", terminal_line(&detail).into())],
+            );
+            ctx.error(1, "unsafe_write_target", &msg, json_out)
+        }
+        ExportError::Io(e) => {
+            let msg = ctx.lang.t_args(
+                "relay-io",
+                &[("detail", terminal_line(&ctx.lang.error(&e)).into())],
+            );
+            ctx.error(1, "relay_io", &msg, json_out)
+        }
+    }
+}
+
+fn run_copy(
+    ctx: &Context,
+    session: &Session,
+    masker: &Masker,
+    opts: &HandoffOptions,
+    json_out: bool,
+) -> ExitCode {
+    let raw_turns = match adapter(session.agent).turns(&session.transcript) {
+        Ok(t) => t.turns,
+        Err(error) => {
+            let msg = ctx.lang.t_args(
+                "transcript-io",
+                &[("detail", terminal_line(&ctx.lang.error(&error)).into())],
+            );
+            return ctx.error(1, "transcript_io", &msg, json_out);
+        }
+    };
+    let cur_dir = std::env::current_dir().unwrap_or_else(|_| ctx.env.home.clone());
+    let target_dir = export_target_dir(ctx, session, &opts.folder_mode, &cur_dir);
+    let protected = ctx.config.protected_paths(&ctx.env);
+    let exp = handoff::build_handoff_export(
+        session,
+        &raw_turns,
+        masker,
+        opts,
+        ctx.config.relay.brief_turns,
+        ExportTarget::Clipboard,
+        ctx.config.relay.clipboard_max_chars,
+    );
+    let copy_env = CopyEnv::from_process(!json_out && !ctx.config.ui.screen_reader);
+    let fallback_err: RefCell<Option<ExportError>> = RefCell::new(None);
+    let outcome = copy_with_backend(&exp.text, &copy_env, &SystemClipboardBackend, || {
+        match handoff::write_export_auto(target_dir, &ctx.env.home, session, &exp.text, &protected)
+        {
+            Ok(path) => Some(path),
+            Err(e) => {
+                *fallback_err.borrow_mut() = Some(e);
+                None
+            }
+        }
+    });
+    match outcome.method {
+        ClipboardMethod::Native | ClipboardMethod::Osc52 => {
+            if json_out {
+                println!(
+                    "{}",
+                    json!({
+                        "version": 1,
+                        "mode": "copy",
+                        "session": session.reference(),
+                        "method": outcome.method.as_str(),
+                        "delivery": outcome.delivery.as_str(),
+                        "chars": exp.chars,
+                        "omitted_older_turns": exp.omitted_older_turns,
+                        "masked_secrets": exp.masked_secrets,
+                        "fallback_path": null,
+                    })
+                );
+            } else {
+                let key = if outcome.method == ClipboardMethod::Native {
+                    "picker-copy-confirmed"
+                } else {
+                    "picker-copy-osc52"
+                };
+                println!(
+                    "{}",
+                    ctx.lang.t_args(
+                        key,
+                        &[
+                            ("chars", (exp.chars as u64).into()),
+                            ("masked", (exp.masked_secrets as u64).into()),
+                        ]
+                    )
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        ClipboardMethod::FileFallback => {
+            if let Some(path) = outcome.fallback_path {
+                let msg = ctx.lang.t_args(
+                    "picker-copy-fallback",
+                    &[("path", terminal_line(&path.to_string_lossy()).into())],
+                );
+                if json_out {
+                    println!(
+                        "{}",
+                        json!({
+                            "version": 1,
+                            "mode": "copy",
+                            "session": session.reference(),
+                            "method": "file_fallback",
+                            "delivery": "saved_file",
+                            "chars": exp.chars,
+                            "omitted_older_turns": exp.omitted_older_turns,
+                            "masked_secrets": exp.masked_secrets,
+                            "fallback_path": path,
+                        })
+                    );
+                }
+                ctx.error(12, "clipboard_unavailable", &msg, json_out)
+            } else if let Some(err) = fallback_err.into_inner() {
+                export_error(ctx, err, json_out)
+            } else {
+                ctx.error(
+                    12,
+                    "clipboard_unavailable",
+                    "clipboard unavailable and fallback write failed",
+                    json_out,
+                )
+            }
+        }
+    }
+}
+
+fn run_output(
+    ctx: &Context,
+    session: &Session,
+    masker: &Masker,
+    opts: &HandoffOptions,
+    explicit_opt: Option<PathBuf>,
+    json_out: bool,
+) -> ExitCode {
+    let raw_turns = match adapter(session.agent).turns(&session.transcript) {
+        Ok(t) => t.turns,
+        Err(error) => {
+            let msg = ctx.lang.t_args(
+                "transcript-io",
+                &[("detail", terminal_line(&ctx.lang.error(&error)).into())],
+            );
+            return ctx.error(1, "transcript_io", &msg, json_out);
+        }
+    };
+    let cur_dir = std::env::current_dir().unwrap_or_else(|_| ctx.env.home.clone());
+    let target_dir = export_target_dir(ctx, session, &opts.folder_mode, &cur_dir);
+    let protected = ctx.config.protected_paths(&ctx.env);
+    let exp = handoff::build_handoff_export(
+        session,
+        &raw_turns,
+        masker,
+        opts,
+        ctx.config.relay.brief_turns,
+        ExportTarget::File(target_dir.to_path_buf()),
+        ctx.config.relay.clipboard_max_chars,
+    );
+    let written = match explicit_opt {
+        Some(path) => handoff::write_export_file(&path, &exp.text, &protected).map(|()| path),
+        None => {
+            handoff::write_export_auto(target_dir, &ctx.env.home, session, &exp.text, &protected)
+        }
+    };
+    let output_path = match written {
+        Ok(p) => p,
+        Err(err) => return export_error(ctx, err, json_out),
+    };
+    if json_out {
+        println!(
+            "{}",
+            json!({
+                "version": 1,
+                "mode": "export",
+                "session": session.reference(),
+                "output_path": output_path,
+                "chars": exp.chars,
+                "omitted_older_turns": exp.omitted_older_turns,
+                "masked_secrets": exp.masked_secrets,
+            })
+        );
+    } else {
+        println!(
+            "{}",
+            ctx.lang.t_args(
+                "picker-export-saved",
+                &[
+                    ("path", terminal_line(&output_path.to_string_lossy()).into()),
+                    ("chars", (exp.chars as u64).into()),
+                    ("masked", (exp.masked_secrets as u64).into()),
+                ]
+            )
+        );
+    }
+    ExitCode::SUCCESS
 }
 
 fn run_clean(ctx: &Context, json_out: bool) -> ExitCode {

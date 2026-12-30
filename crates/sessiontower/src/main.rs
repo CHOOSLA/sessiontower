@@ -101,13 +101,40 @@ pub enum Command {
         #[arg(
             long,
             value_name = "AGENT",
-            required_unless_present = "clean",
-            conflicts_with = "clean"
+            required_unless_present_any = ["clean", "copy", "output"],
+            conflicts_with_all = ["clean", "copy", "output"]
         )]
         to: Option<sessiontower_core::model::AgentId>,
-        #[arg(long, conflicts_with = "clean")]
+        #[arg(long, conflicts_with_all = ["clean", "to", "output"])]
+        copy: bool,
+        #[arg(
+            long,
+            value_name = "PATH",
+            num_args = 0..=1,
+            conflicts_with_all = ["clean", "to", "copy"]
+        )]
+        output: Option<Option<PathBuf>>,
+        #[arg(long, value_name = "TEXT", conflicts_with = "clean")]
+        note: Option<String>,
+        #[arg(
+            long,
+            value_name = "N",
+            conflicts_with_all = ["clean", "from_turn", "full"]
+        )]
+        last: Option<std::num::NonZeroUsize>,
+        #[arg(
+            long,
+            value_name = "N",
+            conflicts_with_all = ["clean", "last", "full"]
+        )]
+        from_turn: Option<std::num::NonZeroUsize>,
+        #[arg(long, conflicts_with_all = ["clean", "last", "from_turn"])]
+        full: bool,
+        #[arg(long, value_name = "MODE", conflicts_with = "clean")]
+        cwd: Option<String>,
+        #[arg(long, requires = "to", conflicts_with_all = ["clean", "copy", "output"])]
         no_bundle: bool,
-        #[arg(long, conflicts_with = "clean")]
+        #[arg(long, requires = "to", conflicts_with_all = ["clean", "copy", "output"])]
         print: bool,
         #[arg(long)]
         clean: bool,

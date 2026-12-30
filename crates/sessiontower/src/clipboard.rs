@@ -16,7 +16,6 @@ pub enum ClipboardMethod {
 }
 
 impl ClipboardMethod {
-    #[allow(dead_code)] // Used by Phase 6 (`relay --copy --json`).
     pub fn as_str(self) -> &'static str {
         match self {
             ClipboardMethod::Native => "native",
@@ -34,7 +33,6 @@ pub enum ClipboardDelivery {
 }
 
 impl ClipboardDelivery {
-    #[allow(dead_code)] // Used by Phase 6 (`relay --copy --json`).
     pub fn as_str(self) -> &'static str {
         match self {
             ClipboardDelivery::Confirmed => "confirmed",

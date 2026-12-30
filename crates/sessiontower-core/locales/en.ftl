@@ -29,6 +29,7 @@ config-typed-key = { $path }: `{ $key }` is a typed character; it stays in the f
 config-fixed-key = { $path }: `{ $key }` is reserved for quitting or navigation; the default `{ $default }` is kept
 config-duplicate-key = { $path }: `{ $key }` is already bound to { $other }; the default `{ $default }` is kept
 config-bad-regex = relay.extra_secret_patterns: `{ $pattern }` is not a valid regex; skipped
+config-relay-range = { $path }: { $value } is out of range ({ $min }..{ $max }); using default { $default }
 error-session-id = The session ID has characters that agent session IDs never contain.
 error-copy-changed = The Claude Code transcript changed while it was being copied; try again.
 error-copy-destination = { $path } is in the way of the copy: it is not a regular file.

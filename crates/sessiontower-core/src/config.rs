@@ -475,13 +475,37 @@ impl Default for AgentConfig {
     }
 }
 
+/// `[relay]` settings controlling staged handoff bundles, retention, and export caps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayConfig {
+    pub extra_secret_patterns: Vec<String>,
+    pub stage_bundle: bool,
+    pub bundle_ttl_hours: u64,
+    pub max_bundles: usize,
+    pub brief_turns: usize,
+    pub clipboard_max_chars: usize,
+}
+
+impl Default for RelayConfig {
+    fn default() -> Self {
+        RelayConfig {
+            extra_secret_patterns: Vec::new(),
+            stage_bundle: true,
+            bundle_ttl_hours: 24,
+            max_bundles: 20,
+            brief_turns: 8,
+            clipboard_max_chars: 32_000,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub ui: UiConfig,
     pub launch: LaunchConfig,
     pub agents: BTreeMap<AgentId, AgentConfig>,
     pub keys: KeyMap,
-    pub extra_secret_patterns: Vec<String>,
+    pub relay: RelayConfig,
     /// Problems found while reading, never fatal; `doctor` shows them in the interface
     /// language, and in English in its JSON.
     pub warnings: Vec<Text>,
@@ -509,7 +533,7 @@ impl Default for Config {
                 .map(|a| (a, AgentConfig::default()))
                 .collect(),
             keys: KeyMap::default(),
-            extra_secret_patterns: Vec::new(),
+            relay: RelayConfig::default(),
             warnings: Vec::new(),
             source: None,
         }
@@ -826,12 +850,25 @@ impl Config {
                                 r.warn(Text::new("config-bad-regex").arg("pattern", p.as_str()));
                             }
                         }
-                        cfg.extra_secret_patterns = pats
+                        cfg.relay.extra_secret_patterns = pats
                             .into_iter()
                             .filter(|p| regex::Regex::new(p).is_ok())
                             .collect();
                         Some(())
                     }
+                    "stage_bundle" => r.bool(v).map(|b| cfg.relay.stage_bundle = b),
+                    "bundle_ttl_hours" => r
+                        .relay_range(key, v, 1, 720, 24)
+                        .map(|n| cfg.relay.bundle_ttl_hours = n as u64),
+                    "max_bundles" => r
+                        .relay_range(key, v, 1, 200, 20)
+                        .map(|n| cfg.relay.max_bundles = n as usize),
+                    "brief_turns" => r
+                        .relay_range(key, v, 1, 100, 8)
+                        .map(|n| cfg.relay.brief_turns = n as usize),
+                    "clipboard_max_chars" => r
+                        .relay_range(key, v, 4_000, 200_000, 32_000)
+                        .map(|n| cfg.relay.clipboard_max_chars = n as usize),
                     _ => None,
                 }),
                 _ => r.warn(Text::new("config-unknown-section").arg("path", section.as_str())),
@@ -863,20 +900,7 @@ impl Config {
                     return None;
                 }
                 let d = defaults(id);
-                let home = c
-                    .root
-                    .as_deref()
-                    .map(|r| env.expand(r))
-                    .or_else(|| d.home_var.and_then(|v| env.var(v)).map(PathBuf::from))
-                    .unwrap_or_else(|| d.home.iter().fold(env.home.clone(), |p, s| p.join(s)));
-                let skill_dir =
-                    c.skills
-                        .as_deref()
-                        .map(|s| env.expand(s))
-                        .unwrap_or_else(|| match d.skills {
-                            Some(parts) => parts.iter().fold(env.home.clone(), |p, s| p.join(s)),
-                            None => home.join("skills"),
-                        });
+                let (home, skill_dir) = self.agent_home_and_skills(id, env);
                 let resume_cmd = c.resume.clone().unwrap_or_else(|| d.resume.into());
                 Some(AgentSpec {
                     id,
@@ -894,6 +918,47 @@ impl Config {
                 })
             })
             .collect()
+    }
+
+    fn agent_home_and_skills(&self, id: AgentId, env: &Env) -> (PathBuf, PathBuf) {
+        let c = self.agents.get(&id).cloned().unwrap_or_default();
+        let d = defaults(id);
+        let home = c
+            .root
+            .as_deref()
+            .map(|r| env.expand(r))
+            .or_else(|| d.home_var.and_then(|v| env.var(v)).map(PathBuf::from))
+            .unwrap_or_else(|| d.home.iter().fold(env.home.clone(), |p, s| p.join(s)));
+        let skill_dir = c
+            .skills
+            .as_deref()
+            .map(|s| env.expand(s))
+            .unwrap_or_else(|| match d.skills {
+                Some(parts) => parts.iter().fold(env.home.clone(), |p, s| p.join(s)),
+                None => home.join("skills"),
+            });
+        (home, skill_dir)
+    }
+
+    /// Forbidden write roots: ALL `AgentId::ALL` (enabled and disabled) homes and skill folders,
+    /// plus `paths(env).cache`. Deliberately excludes `paths(env).state` so registry and lock
+    /// files can live there.
+    pub fn protected_paths(&self, env: &Env) -> Vec<PathBuf> {
+        let mut out = Vec::with_capacity(AgentId::ALL.len() * 2 + 1);
+        for id in AgentId::ALL {
+            let (home, skill_dir) = self.agent_home_and_skills(id, env);
+            if !out.contains(&home) {
+                out.push(home);
+            }
+            if !out.contains(&skill_dir) {
+                out.push(skill_dir);
+            }
+        }
+        let cache = paths(env).cache;
+        if !out.contains(&cache) {
+            out.push(cache);
+        }
+        out
     }
 
     /// Art file configured for an agent, if any.
@@ -943,6 +1008,30 @@ impl Reader<'_> {
 
     fn int(&self, v: &toml::Value) -> Option<i64> {
         v.as_integer()
+    }
+
+    fn relay_range(
+        &mut self,
+        key: &str,
+        v: &toml::Value,
+        min: i64,
+        max: i64,
+        default: i64,
+    ) -> Option<i64> {
+        let n = self.int(v)?;
+        if (min..=max).contains(&n) {
+            Some(n)
+        } else {
+            self.warn(
+                Text::new("config-relay-range")
+                    .arg("path", format!("relay.{key}"))
+                    .arg("value", n.to_string())
+                    .arg("min", min.to_string())
+                    .arg("max", max.to_string())
+                    .arg("default", default.to_string()),
+            );
+            Some(default)
+        }
     }
 
     fn choice<T: Copy>(&self, v: &toml::Value, options: &[(&str, T)]) -> Option<T> {

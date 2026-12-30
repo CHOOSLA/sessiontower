@@ -29,6 +29,7 @@ config-typed-key = { $path }: `{ $key }` es un carácter de escritura; se mantie
 config-fixed-key = { $path }: `{ $key }` está reservado para salir o navegar; se conserva `{ $default }`
 config-duplicate-key = { $path }: `{ $key }` ya está asignado a { $other }; se conserva `{ $default }`
 config-bad-regex = relay.extra_secret_patterns: `{ $pattern }` no es una expresión regular válida; omitido
+config-relay-range = { $path }: { $value } está fuera de rango ({ $min }..{ $max }); se usa el valor predeterminado { $default }
 error-session-id = El ID de sesión contiene caracteres que no usan los agentes.
 error-copy-changed = El historial de Claude Code cambió durante la copia; inténtalo de nuevo.
 error-copy-destination = { $path } no es un archivo regular; no se puede copiar ahí.

@@ -29,6 +29,7 @@ config-typed-key = { $path }: `{ $key }` 属于输入字符，将保留在过滤
 config-fixed-key = { $path }: `{ $key }` 保留用于退出或导航，维持默认值 `{ $default }`
 config-duplicate-key = { $path }: `{ $key }` 已绑定到 { $other }，维持默认值 `{ $default }`
 config-bad-regex = relay.extra_secret_patterns: `{ $pattern }` 不是有效正则表达式，已跳过
+config-relay-range = { $path }: { $value } 超出范围 ({ $min }..{ $max })；使用默认值 { $default }
 error-session-id = 会话 ID 包含代理会话 ID 中不应出现的字符。
 error-copy-changed = 复制期间 Claude Code 对话记录发生了变化，请重试。
 error-copy-destination = { $path } 不是常规文件，无法复制到该位置。

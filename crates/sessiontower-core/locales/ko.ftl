@@ -29,6 +29,7 @@ config-typed-key = { $path }: `{ $key }` 은(는) 입력되는 글자라 필터�
 config-fixed-key = { $path }: `{ $key }` 은(는) 종료나 이동에 예약된 키라 기본값 `{ $default }` 을(를) 그대로 씁니다
 config-duplicate-key = { $path }: `{ $key }` 은(는) 이미 { $other } 에 지정되어 있어 기본값 `{ $default }` 을(를) 그대로 씁니다
 config-bad-regex = relay.extra_secret_patterns: `{ $pattern }` 은(는) 올바른 정규식이 아니어서 건너뜁니다
+config-relay-range = { $path }: { $value } 값이 범위 ({ $min }..{ $max }) 를 벗어나 기본값 { $default } 을(를) 사용합니다
 error-session-id = 세션 ID 에 에이전트 세션 ID 에는 없는 문자가 들어 있습니다.
 error-copy-changed = 복사하는 동안 Claude Code 대화 기록이 바뀌었습니다. 다시 해 보세요.
 error-copy-destination = { $path } 이(가) 일반 파일이 아니어서 복사할 수 없습니다.

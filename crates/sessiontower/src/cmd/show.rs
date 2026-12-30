@@ -13,7 +13,7 @@ use sessiontower_core::{
 use std::process::ExitCode;
 
 pub(crate) fn brief(ctx: &Context, reference: &str, last: Option<usize>, json: bool) -> ExitCode {
-    let Ok(masker) = Masker::new(&ctx.config.extra_secret_patterns) else {
+    let Ok(masker) = Masker::new(&ctx.config.relay.extra_secret_patterns) else {
         return ctx.error(1, "masking_failed", &ctx.lang.t("masking-failed"), json);
     };
     let snapshot = ctx.refresh();
@@ -63,7 +63,7 @@ pub(crate) fn footer_bin(ctx: &Context) -> Bin {
 }
 
 fn load(ctx: &Context, reference: &str, json: bool) -> Result<(Session, Transcript), ExitCode> {
-    let Ok(masker) = Masker::new(&ctx.config.extra_secret_patterns) else {
+    let Ok(masker) = Masker::new(&ctx.config.relay.extra_secret_patterns) else {
         return Err(ctx.error(1, "masking_failed", &ctx.lang.t("masking-failed"), json));
     };
     let session = ctx.resolve_fresh(reference, Some(&masker), json)?;
@@ -104,7 +104,7 @@ pub(crate) fn json(ctx: &Context, reference: &str) -> ExitCode {
         Ok(loaded) => loaded,
         Err(status) => return status,
     };
-    let Ok(masker) = Masker::new(&ctx.config.extra_secret_patterns) else {
+    let Ok(masker) = Masker::new(&ctx.config.relay.extra_secret_patterns) else {
         return ctx.error(1, "masking_failed", &ctx.lang.t("masking-failed"), true);
     };
     let turns: Vec<_> = transcript

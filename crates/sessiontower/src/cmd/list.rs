@@ -93,7 +93,7 @@ pub(crate) fn print_rows<'a>(
     json: bool,
     is_search: bool,
 ) -> ExitCode {
-    let Ok(masker) = Masker::new(&ctx.config.extra_secret_patterns) else {
+    let Ok(masker) = Masker::new(&ctx.config.relay.extra_secret_patterns) else {
         return ctx.error(1, "masking_failed", &ctx.lang.t("masking-failed"), json);
     };
     let rows = rows.map(|(session, line)| SearchRow {

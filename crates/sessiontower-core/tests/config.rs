@@ -307,3 +307,82 @@ fn key_bindings_canonicalize_backtab_and_reject_fixed_or_duplicate_keys() {
     assert_eq!(cfg.keys.get(Action::Relay).to_string(), "enter");
     assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
 }
+
+#[test]
+fn relay_defaults_and_valid_overrides() {
+    let cfg = Config::parse("");
+    assert!(cfg.relay.stage_bundle);
+    assert_eq!(cfg.relay.bundle_ttl_hours, 24);
+    assert_eq!(cfg.relay.max_bundles, 20);
+    assert_eq!(cfg.relay.brief_turns, 8);
+    assert_eq!(cfg.relay.clipboard_max_chars, 32_000);
+    assert!(cfg.relay.extra_secret_patterns.is_empty());
+    assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+
+    let cfg = Config::parse(
+        "[relay]\n\
+         stage_bundle = false\n\
+         bundle_ttl_hours = 48\n\
+         max_bundles = 5\n\
+         brief_turns = 12\n\
+         clipboard_max_chars = 64000\n\
+         extra_secret_patterns = ['MockTok[0-9]+']\n",
+    );
+    assert!(!cfg.relay.stage_bundle);
+    assert_eq!(cfg.relay.bundle_ttl_hours, 48);
+    assert_eq!(cfg.relay.max_bundles, 5);
+    assert_eq!(cfg.relay.brief_turns, 12);
+    assert_eq!(cfg.relay.clipboard_max_chars, 64_000);
+    assert_eq!(cfg.relay.extra_secret_patterns, vec!["MockTok[0-9]+"]);
+    assert!(cfg.warnings.is_empty(), "{:?}", cfg.warnings);
+}
+
+#[test]
+fn relay_out_of_range_values_fall_back_with_warnings() {
+    let cfg = Config::parse(
+        "[relay]\n\
+         bundle_ttl_hours = 0\n\
+         max_bundles = 0\n\
+         brief_turns = 0\n\
+         clipboard_max_chars = 3999\n",
+    );
+    assert_eq!(cfg.relay.bundle_ttl_hours, 24);
+    assert_eq!(cfg.relay.max_bundles, 20);
+    assert_eq!(cfg.relay.brief_turns, 8);
+    assert_eq!(cfg.relay.clipboard_max_chars, 32_000);
+    assert_eq!(cfg.warnings.len(), 4, "{:?}", cfg.warnings);
+
+    let cfg = Config::parse(
+        "[relay]\n\
+         bundle_ttl_hours = 721\n\
+         max_bundles = 201\n\
+         brief_turns = 101\n\
+         clipboard_max_chars = 200001\n",
+    );
+    assert_eq!(cfg.relay.bundle_ttl_hours, 24);
+    assert_eq!(cfg.relay.max_bundles, 20);
+    assert_eq!(cfg.relay.brief_turns, 8);
+    assert_eq!(cfg.relay.clipboard_max_chars, 32_000);
+    assert_eq!(cfg.warnings.len(), 4, "{:?}", cfg.warnings);
+}
+
+#[test]
+fn protected_paths_include_disabled_agents_and_cache_but_not_state() {
+    let e = env()
+        .with_var("CLAUDE_CONFIG_DIR", "/moved/claude")
+        .with_var("CODEX_HOME", "/moved/codex");
+    let cfg = Config::parse(
+        "[agents.claude]\nenabled = false\n\
+         [agents.agy]\nenabled = false\nroot = \"~/custom-agy\"\nskills = \"~/custom-agy-skills\"\n",
+    );
+    let protected = cfg.protected_paths(&e);
+    let p = paths(&e);
+    assert!(protected.contains(&PathBuf::from("/moved/claude")));
+    assert!(protected.contains(&PathBuf::from("/moved/claude/skills")));
+    assert!(protected.contains(&PathBuf::from("/moved/codex")));
+    assert!(protected.contains(&PathBuf::from("/moved/codex/skills")));
+    assert!(protected.contains(&home().join("custom-agy")));
+    assert!(protected.contains(&home().join("custom-agy-skills")));
+    assert!(protected.contains(&p.cache));
+    assert!(!protected.contains(&p.state));
+}

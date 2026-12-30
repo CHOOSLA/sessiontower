@@ -29,6 +29,7 @@ config-typed-key = { $path }: `{ $key }` は入力文字でフィルタに入る
 config-fixed-key = { $path }: `{ $key }` は終了や移動に予約されているため、既定値 `{ $default }` を維持します
 config-duplicate-key = { $path }: `{ $key }` はすでに { $other } に割り当てられているため、既定値 `{ $default }` を維持します
 config-bad-regex = relay.extra_secret_patterns: `{ $pattern }` は有効な正規表現ではないためスキップしました
+config-relay-range = { $path }: { $value } は範囲外です ({ $min }..{ $max })。既定値 { $default } を使用します
 error-session-id = セッション ID にエージェントのセッション ID では使われない文字が含まれています。
 error-copy-changed = コピー中に Claude Code の会話ログが変更されました。もう一度お試しください。
 error-copy-destination = { $path } は通常ファイルではないためコピーできません。

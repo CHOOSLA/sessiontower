@@ -11,7 +11,7 @@ use sessiontower_core::{
 use std::{path::Path, process::ExitCode};
 
 pub(crate) fn run(ctx: &Context, reference: &str, to: AgentId, print: bool) -> ExitCode {
-    let Ok(masker) = Masker::new(&ctx.config.extra_secret_patterns) else {
+    let Ok(masker) = Masker::new(&ctx.config.relay.extra_secret_patterns) else {
         return ctx.error(1, "masking_failed", &ctx.lang.t("masking-failed"), false);
     };
     let refresh = ctx.refresh();

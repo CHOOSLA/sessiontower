@@ -527,6 +527,11 @@ fn pty_osc11_handshake_ordering_and_late_reply_swallow() {
     pty2.wait_until(Duration::from_secs(10), |screen, _| {
         screen.contents().contains("Search")
     });
+    #[cfg(unix)]
+    pty2.wait_until(Duration::from_secs(5), |_, raw| {
+        contains_bytes(raw, b"\x1b[?1000h")
+    });
+    #[cfg(windows)]
     thread::sleep(Duration::from_millis(850));
     pty2.send(b"\x1b]11;rgb:2424/2727/3a3a\x1b\\alpha");
     pty2.wait_until(Duration::from_secs(5), |screen, _| {
@@ -554,7 +559,7 @@ fn pty_keyboard_navigation_preview_scroll_and_live_language_toggle() {
         &home,
         &proj,
         "33333333-3333-4333-8333-333333333333",
-        "Older Huge PTY",
+        "Older Huge ZqFilter79 PTY",
     );
 
     let mut pty = PtyHarness::spawn(&home, 120, 34, &["--lang", "ko"], &[], None);
@@ -602,7 +607,7 @@ fn pty_keyboard_navigation_preview_scroll_and_live_language_toggle() {
     pty.wait_until(Duration::from_secs(5), |screen, _| {
         !screen.contents().contains("[스크롤]")
     });
-    pty.send(b"Huge");
+    pty.send(b"ZqFilter79");
     pty.wait_until(Duration::from_secs(5), |screen, _| {
         screen.contents().contains("1/1")
     });
@@ -665,7 +670,7 @@ fn pty_live_resize_and_relay_launches_target_agent_end_to_end() {
     };
 
     home.config(&format!(
-        "[ui]\nlanguage = \"en\"\nreduce_motion = true\n[agents.codex]\nstart = {}\n",
+        "[ui]\nlanguage = \"en\"\ntheme = \"dark\"\nreduce_motion = true\n[agents.codex]\nstart = {}\n",
         serde_json::to_string(&codex_start).expect("quote start")
     ));
     seed_claude_markdown_session(
@@ -687,8 +692,13 @@ fn pty_live_resize_and_relay_launches_target_agent_end_to_end() {
         screen.contents().contains("Relay E2E Session")
     });
 
-    // Resize below 80x24 -> Tab opens compact picker.
+    // Resize below 80x24 -> wait for resized frame so SIGWINCH does not coalesce with Tab
+    // in crossterm's edge-triggered kqueue/epoll poller -> Tab opens compact picker.
     pty.resize(70, 20);
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.cell(0, 69).is_some_and(|c| c.contents() == "╮")
+            && !screen.contents_between(4, 0, 4, 70).contains("Previ")
+    });
     pty.send(b"\t");
     pty.wait_until(Duration::from_secs(5), |screen, _| {
         let text = screen.contents();
@@ -699,8 +709,12 @@ fn pty_live_resize_and_relay_launches_target_agent_end_to_end() {
         !screen.contents().contains("2 Claude Code")
     });
 
-    // Resize back to wide -> Tab -> Ctrl+L (English -> Korean) -> choose card 1 (Codex).
+    // Resize back to wide -> wait for 104x30 horizontal split redraw -> Tab -> Ctrl+L -> card 1.
     pty.resize(104, 30);
+    pty.wait_until(Duration::from_secs(5), |screen, _| {
+        screen.cell(0, 103).is_some_and(|c| c.contents() == "╮")
+            && screen.contents_between(4, 0, 4, 104).contains("Preview")
+    });
     pty.send(b"\t");
     pty.wait_until(Duration::from_secs(5), |screen, _| {
         screen.contents().contains("Relay here")

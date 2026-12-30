@@ -352,3 +352,141 @@ fn hostile_values_survive_the_real_shells() {
         }
     }
 }
+
+// ---------------------------------------------------------------- US1 (T010) ---
+
+#[test]
+fn opening_message_bundle_and_reduction_ladder_omit_pwsh_hint() {
+    use sessiontower_core::relay::opening_message_bundle;
+
+    let en = I18n::new("en");
+    let s = session("Fix login redirect", Some("/repo"));
+    let brief = Path::new("/my repo/.sessiontower/handoff/b1/BRIEF.md");
+    let transcript = Path::new("/my repo/.sessiontower/handoff/b1/TRANSCRIPT.md");
+    let msg = opening_message_bundle(
+        &en,
+        &s,
+        None,
+        &masker(),
+        brief,
+        transcript,
+        Some("Keep public API intact"),
+    )
+    .unwrap();
+    assert!(msg.starts_with("[sessiontower] "));
+    assert!(msg.contains("Fix login redirect"));
+    assert!(msg.contains("Keep public API intact"));
+    assert!(msg.contains("\"/my repo/.sessiontower/handoff/b1/BRIEF.md\""));
+    assert!(!msg.contains("PowerShell"));
+    assert!(msg.chars().count() <= OPENING_LIMIT);
+
+    // Long note (> 300 chars) switches to Steering instruction pointer.
+    let long_note = format!(
+        "secret ghp_abcdefghijklmnopqrstuvwxyz0123456789 {}",
+        "n".repeat(400)
+    );
+    let msg_long = opening_message_bundle(
+        &en,
+        &s,
+        None,
+        &masker(),
+        brief,
+        transcript,
+        Some(&long_note),
+    )
+    .unwrap();
+    assert!(!msg_long.contains("ghp_"));
+    assert!(!msg_long.contains(&"n".repeat(50)));
+    assert!(msg_long.contains("Steering instruction"));
+    assert!(msg_long.chars().count() <= OPENING_LIMIT);
+}
+
+#[test]
+fn format_cli_ref_and_windows_utf16_limit_and_3b_command_mode() {
+    use sessiontower_core::handoff::HandoffSlice;
+    use sessiontower_core::model::{Role, Turn};
+    use sessiontower_core::relay::{
+        check_windows_cmd_len, format_cli_ref_for_os, opening_message_command_mode,
+        resolve_masked_title,
+    };
+
+    assert_eq!(
+        format_cli_ref_for_os("claude:abc123", Os::Linux).unwrap(),
+        "claude:abc123"
+    );
+    assert_eq!(
+        format_cli_ref_for_os("claude:my id", Os::Linux).unwrap(),
+        "'claude:my id'"
+    );
+    assert!(matches!(
+        format_cli_ref_for_os("claude:bad\nid", Os::Linux),
+        Err(RelayError::UnsafePath(_))
+    ));
+    assert!(matches!(
+        format_cli_ref_for_os("claude:a$b", Os::Linux),
+        Err(RelayError::UnsafePath(_))
+    ));
+
+    // resolve_masked_title preserves custom 200-char user title vs clipped first user prompt.
+    let custom_200 = "C".repeat(200);
+    let s_custom = session(&custom_200, None);
+    let first_user = vec![Turn {
+        role: Role::User,
+        at: None,
+        text: "U".repeat(240),
+    }];
+    assert_eq!(
+        resolve_masked_title(&s_custom, Some(&first_user), &masker(), None),
+        custom_200
+    );
+    let clipped_title = "U".repeat(200);
+    let s_clipped = session(&clipped_title, None);
+    assert_eq!(
+        resolve_masked_title(&s_clipped, Some(&first_user), &masker(), None)
+            .chars()
+            .count(),
+        240
+    );
+    assert_eq!(
+        resolve_masked_title(&s_clipped, None, &masker(), None),
+        "f7052d35"
+    );
+
+    // Windows UTF-16 limit check across use_shell=true and false.
+    let ok_vars = Vars {
+        prompt: Some("short"),
+        name: None,
+    };
+    assert!(check_windows_cmd_len("codex {prompt}", &ok_vars, true).is_ok());
+    assert!(check_windows_cmd_len("codex {prompt}", &ok_vars, false).is_ok());
+    let huge = "a".repeat(8000);
+    let bad_vars = Vars {
+        prompt: Some(&huge),
+        name: None,
+    };
+    assert_eq!(
+        check_windows_cmd_len("codex {prompt}", &bad_vars, true),
+        Err(RelayError::TooLong)
+    );
+    assert_eq!(
+        check_windows_cmd_len("codex {prompt}", &bad_vars, false),
+        Err(RelayError::TooLong)
+    );
+
+    // 3-B bundle-less command mode preserves --last and cuts >300-char note.
+    let en = I18n::new("en");
+    let s = session("Cmd mode", Some("/repo"));
+    let (cmd_msg, truncated) = opening_message_command_mode(
+        &en,
+        &s,
+        &masker(),
+        &Bin::bare(),
+        Some(HandoffSlice::Last(5)),
+        Some(&"z".repeat(350)),
+    )
+    .unwrap();
+    assert!(truncated);
+    assert!(cmd_msg.contains("--transcript --last 5"));
+    assert!(cmd_msg.contains('…'));
+    assert!(cmd_msg.chars().count() <= OPENING_LIMIT);
+}

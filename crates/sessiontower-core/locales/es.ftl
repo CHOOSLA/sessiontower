@@ -113,6 +113,18 @@ relay-identity = "{ $title }" ({ $id }, carpeta: { $folder })
 relay-identity-no-folder = "{ $title }" ({ $id })
 relay-identity-id-only = { $id }
 relay-opening-pwsh = En PowerShell, pon & antes de la ruta entre comillas.
+relay-opening-bundle =
+    { "[" }sessiontower] Continúa mi conversación de { $agent } { $identity }.
+    Primero, lee este resumen una vez (los secretos conocidos están ocultos): { $brief }
+    Solo si necesitas detalles anteriores o un turno recortado, busca o lee: { $transcript }
+relay-opening-bundle-note = Instrucción del usuario: { $note }
+relay-opening-bundle-note-pointer = Lee la instrucción del usuario bajo "Steering instruction" al principio de BRIEF.md.
+relay-opening-bundle-closing = Luego resume en pocas líneas qué se decidió y qué sigue, y continúa desde ahí.
+relay-note-truncated = Nota: la instrucción superó los 300 caracteres y se recortó en línea.
+relay-staging-fallback = Aviso: el paquete preparado recurrió a alternativa ({ $reason }).
+relay-rollback-partial = Advertencia: no se pudo limpiar por completo el paquete en { $path }; bórralo manualmente o ejecuta sessiontower relay --clean.
+relay-clean-summary = Eliminados { $removed } paquetes, depuradas { $pruned } entradas ausentes, { $remaining } restantes, { $skipped } omitidos sin verificar.
+doctor-handoff-bundles = Paquetes de traspaso: { $active } activos, { $expired } caducados eliminados, { $roots } raíces, { $skipped } omitidos sin verificar, { $backups } copias corruptas
 relay-session-name = relay: { $title }
 relay-unsafe-path = La ruta del programa tiene caracteres que no se pueden citar de forma segura. Pon sessiontower en PATH e inténtalo de nuevo.
 relay-too-long = El mensaje de relevo supera los 1.200 caracteres. Instala sessiontower en una ruta más corta o añádelo a PATH.
@@ -186,13 +198,16 @@ cli-arg-query = Palabras a buscar en títulos, carpetas y mensajes (admite dir: 
 cli-show = Ver sesión: resumen, historial por páginas o historial completo en JSON
 cli-arg-reference = Sesión: agent:id como codex:019b2c4e, o prefijo único entre agentes
 cli-arg-brief = Resumen breve, igual que el panel de vista previa
-cli-arg-last = Turnos en el resumen (por defecto 8)
+cli-arg-last = Últimos N turnos a incluir (resumen por defecto 8; también con --transcript)
+cli-show-from-turn = Mostrar turnos conversacionales desde el turno N basado en 1 (con --transcript)
 cli-arg-transcript = Historial limpio, una página cada vez
 cli-arg-page = Página del historial (por defecto 1)
 cli-resume = Reanudar una sesión en su agente y carpeta originales
 cli-arg-print = Imprimir el comando en lugar de ejecutarlo
 cli-relay = Iniciar otro agente (o nueva sesión del mismo) con esta sesión
 cli-arg-to = Agente destino: claude, codex o agy
+cli-relay-no-bundle = Omitir archivos de paquete y usar el aviso basado en comandos
+cli-relay-clean = Eliminar todos los paquetes de traspaso registrados y limpiar entradas ausentes
 cli-new = Iniciar una nueva sesión de un agente
 cli-arg-agent = Agente: claude, codex o agy
 cli-new-cwd = Carpeta de inicio (por defecto la actual)

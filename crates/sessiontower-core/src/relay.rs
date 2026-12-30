@@ -3,9 +3,10 @@
 
 use crate::{
     config::{Os, command_args},
+    handoff::HandoffSlice,
     i18n::I18n,
     mask::Masker,
-    model::{Session, UNTITLED},
+    model::{Role, Session, Turn, UNTITLED},
     text::{one_line, terminal_line},
 };
 use std::path::Path;
@@ -13,6 +14,10 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// Longest opening message, in characters (research R6).
 pub const OPENING_LIMIT: usize = 1200;
+/// Maximum inline steering note length in opening messages.
+pub const NOTE_INLINE_MAX: usize = 300;
+/// Maximum complete rendered Windows command line length in UTF-16 code units.
+pub const WINDOWS_CMD_UTF16_LIMIT: usize = 7_500;
 /// Title and folder cuts inside the opening message.
 pub const TITLE_MAX: usize = 100;
 pub const FOLDER_MAX: usize = 200;
@@ -98,9 +103,283 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Validates and formats a CLI session reference consistently across `relay` and
+/// `show --transcript` pagination footers. Control characters and shell-unsafe characters
+/// fail with `RelayError::UnsafePath`.
+pub fn format_cli_ref(reference: &str) -> Result<String, RelayError> {
+    format_cli_ref_for_os(reference, Os::current())
+}
+
+/// OS-parameterized variant of [`format_cli_ref`] for cross-platform tests.
+pub fn format_cli_ref_for_os(reference: &str, os: Os) -> Result<String, RelayError> {
+    if reference.is_empty()
+        || reference.chars().any(char::is_control)
+        || reference.contains(UNSAFE_PATH_CHARS)
+        || (os != Os::Windows && reference.contains('\\'))
+    {
+        return Err(RelayError::UnsafePath(reference.to_string()));
+    }
+    if reference
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b"-_./:".contains(&c))
+    {
+        return Ok(reference.to_string());
+    }
+    Ok(quote(reference, os))
+}
+
 /// `<bin> show <agent>:<id> --transcript`.
 pub fn load_command(bin: &Bin, session: &Session) -> String {
     format!("{} show {} --transcript", bin.text, session.reference())
+}
+
+/// `<bin> show <ref> --transcript [--last <N> | --from-turn <N>]` validated via `format_cli_ref`.
+pub fn load_command_with_slice(
+    bin: &Bin,
+    session: &Session,
+    slice: Option<HandoffSlice>,
+) -> Result<String, RelayError> {
+    let reference = format_cli_ref(&session.reference())?;
+    let mut cmd = format!("{} show {reference} --transcript", bin.text);
+    match slice {
+        Some(HandoffSlice::Last(n)) => {
+            cmd.push_str(&format!(" --last {n}"));
+        }
+        Some(HandoffSlice::FromTurn(n)) => {
+            cmd.push_str(&format!(" --from-turn {n}"));
+        }
+        None | Some(HandoffSlice::Smart | HandoffSlice::Full) => {}
+    }
+    Ok(cmd)
+}
+
+/// Checks that the complete rendered Windows launch command stays within `WINDOWS_CMD_UTF16_LIMIT`
+/// UTF-16 code units across both `use_shell = true` and direct `render_args`.
+pub fn check_windows_cmd_len(
+    template: &str,
+    vars: &Vars<'_>,
+    use_shell: bool,
+) -> Result<(), RelayError> {
+    let units = if use_shell {
+        render(template, vars, Os::Windows).encode_utf16().count()
+    } else {
+        let Some(args) = render_args(template, vars, Os::Windows) else {
+            return Err(RelayError::TooLong);
+        };
+        args.iter()
+            .map(|a| a.encode_utf16().count() + 3)
+            .sum::<usize>()
+    };
+    if units > WINDOWS_CMD_UTF16_LIMIT {
+        return Err(RelayError::TooLong);
+    }
+    Ok(())
+}
+
+/// Sanitizes and masks a steering note before cutting to `NOTE_INLINE_MAX` characters.
+/// Returns `(masked_text, was_truncated)`.
+pub fn truncate_inline_note(note: &str, masker: &Masker) -> (String, bool) {
+    let masked = clean(note, masker);
+    if masked.chars().count() > NOTE_INLINE_MAX {
+        (cut(&masked, NOTE_INLINE_MAX), true)
+    } else {
+        (masked, false)
+    }
+}
+
+/// Shared title resolution helper across briefs, opening messages, and transcripts.
+/// Preserves custom 200-char user titles that do not match the clipped first user prompt;
+/// recovers the unclipped first user prompt when it was clipped to 200 chars; falls back
+/// to `<short-id>` when the transcript is unreadable and the title looks clipped (`>= 190`).
+pub fn resolve_masked_title(
+    session: &Session,
+    turns: Option<&[Turn]>,
+    masker: &Masker,
+    lang: Option<&I18n>,
+) -> String {
+    if session.title == UNTITLED {
+        return lang.map_or_else(|| UNTITLED.to_string(), |l| l.t("untitled"));
+    }
+    let resolved = match turns {
+        Some(turns) => {
+            if let Some(first_user) = turns.iter().find(|t| t.role == Role::User) {
+                let raw_line = one_line(&first_user.text);
+                if raw_line.chars().count() > 200 {
+                    let prefix: String = raw_line.chars().take(200).collect();
+                    if prefix.trim() == session.title {
+                        raw_line
+                    } else {
+                        session.title.clone()
+                    }
+                } else {
+                    session.title.clone()
+                }
+            } else {
+                session.title.clone()
+            }
+        }
+        None => {
+            if session.title.chars().count() >= 190 {
+                return short_id(&session.id);
+            }
+            session.title.clone()
+        }
+    };
+    clean(&resolved, masker)
+}
+
+fn format_bundle_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let text = if cfg!(windows) {
+        raw.replace('\\', "/")
+    } else {
+        raw.into_owned()
+    };
+    let text = if let Some(rest) = text.strip_prefix("//?/UNC/") {
+        format!("//{rest}")
+    } else if let Some(rest) = text.strip_prefix("//?/") {
+        rest.to_string()
+    } else {
+        text
+    };
+    if text.chars().any(char::is_whitespace) {
+        format!("\"{text}\"")
+    } else {
+        text
+    }
+}
+
+/// Opening message v2 for bundle mode (`Workspace` or `UserTemp`).
+/// Never appends `relay-opening-pwsh`. Enforces `<= OPENING_LIMIT` via the reduction ladder.
+pub fn opening_message_bundle(
+    lang: &I18n,
+    session: &Session,
+    turns: Option<&[Turn]>,
+    masker: &Masker,
+    brief_path: &Path,
+    transcript_path: &Path,
+    note: Option<&str>,
+) -> Result<String, RelayError> {
+    let brief = format_bundle_path(brief_path);
+    let transcript = format_bundle_path(transcript_path);
+    let id = short_id(&session.id);
+    let full_title = resolve_masked_title(session, turns, masker, Some(lang));
+    let title_100 = cut(&full_title, TITLE_MAX);
+    let title_40 = cut(&full_title, 40);
+    let identities = [
+        lang.t_args(
+            "relay-identity-no-folder",
+            &[
+                ("title", title_100.as_str().into()),
+                ("id", id.as_str().into()),
+            ],
+        ),
+        lang.t_args(
+            "relay-identity-no-folder",
+            &[
+                ("title", title_40.as_str().into()),
+                ("id", id.as_str().into()),
+            ],
+        ),
+        lang.t_args("relay-identity-id-only", &[("id", id.as_str().into())]),
+    ];
+
+    let note_variants: Vec<Option<String>> = match note {
+        None => vec![None],
+        Some(raw) => {
+            let masked = clean(raw, masker);
+            if masked.is_empty() {
+                vec![None]
+            } else if masked.chars().count() <= NOTE_INLINE_MAX {
+                vec![
+                    Some(lang.t_args("relay-opening-bundle-note", &[("note", masked.into())])),
+                    Some(lang.t("relay-opening-bundle-note-pointer")),
+                ]
+            } else {
+                vec![Some(lang.t("relay-opening-bundle-note-pointer"))]
+            }
+        }
+    };
+    let closing = lang.t("relay-opening-bundle-closing");
+
+    for identity in &identities {
+        for note_line in &note_variants {
+            let body = lang.t_args(
+                "relay-opening-bundle",
+                &[
+                    ("agent", session.agent.display_name().into()),
+                    ("identity", identity.as_str().into()),
+                    ("brief", brief.as_str().into()),
+                    ("transcript", transcript.as_str().into()),
+                ],
+            );
+            let message = match note_line {
+                Some(line) => format!("{body}\n{line}\n{closing}"),
+                None => format!("{body}\n{closing}"),
+            };
+            if message.chars().count() <= OPENING_LIMIT {
+                return Ok(message);
+            }
+        }
+    }
+    Err(RelayError::TooLong)
+}
+
+/// 3-B bundle-less command-mode opening message (`--no-bundle` or `CommandFallback`).
+/// Preserves `--last`/`--from-turn`, `format_cli_ref`, and inline masked `--note` (`<= 300` chars).
+/// Returns `(message, note_was_truncated)`.
+pub fn opening_message_command_mode(
+    lang: &I18n,
+    session: &Session,
+    masker: &Masker,
+    bin: &Bin,
+    slice: Option<HandoffSlice>,
+    note: Option<&str>,
+) -> Result<(String, bool), RelayError> {
+    let load = load_command_with_slice(bin, session, slice)?;
+    let (note_line, truncated) = match note {
+        Some(raw) => {
+            let (masked, cut_flag) = truncate_inline_note(raw, masker);
+            if masked.is_empty() {
+                (String::new(), false)
+            } else {
+                (
+                    format!(
+                        "\n{}",
+                        lang.t_args("relay-opening-bundle-note", &[("note", masked.into())])
+                    ),
+                    cut_flag,
+                )
+            }
+        }
+        None => (String::new(), false),
+    };
+    let base = opening_message_with_load(lang, session, masker, bin, &load)?;
+    let candidate = format!("{base}{note_line}");
+    if candidate.chars().count() <= OPENING_LIMIT {
+        return Ok((candidate, truncated));
+    }
+    // Fall back to ID-only identity to try to retain the note line.
+    let id = short_id(&session.id);
+    let identity = lang.t_args("relay-identity-id-only", &[("id", id.as_str().into())]);
+    let pwsh = if bin.quoted {
+        format!("\n{}", lang.t("relay-opening-pwsh"))
+    } else {
+        String::new()
+    };
+    let slim = lang.t_args(
+        "relay-opening",
+        &[
+            ("agent", session.agent.display_name().into()),
+            ("identity", identity.into()),
+            ("load", load.as_str().into()),
+        ],
+    ) + &pwsh
+        + &note_line;
+    if slim.chars().count() <= OPENING_LIMIT {
+        return Ok((slim, truncated));
+    }
+    Err(RelayError::TooLong)
 }
 
 /// First eight characters of the id.
@@ -176,6 +455,16 @@ pub fn opening_message(
     bin: &Bin,
 ) -> Result<String, RelayError> {
     let load = load_command(bin, session);
+    opening_message_with_load(lang, session, masker, bin, &load)
+}
+
+fn opening_message_with_load(
+    lang: &I18n,
+    session: &Session,
+    masker: &Masker,
+    bin: &Bin,
+    load: &str,
+) -> Result<String, RelayError> {
     let id = short_id(&session.id);
     let title = cut(&masked_title(session, masker, lang), TITLE_MAX);
     let folder = session
@@ -209,7 +498,7 @@ pub fn opening_message(
             &[
                 ("agent", session.agent.display_name().into()),
                 ("identity", identity.into()),
-                ("load", load.as_str().into()),
+                ("load", load.into()),
             ],
         ) + &pwsh;
         if message.chars().count() <= OPENING_LIMIT {

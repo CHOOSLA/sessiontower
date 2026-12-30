@@ -113,6 +113,18 @@ relay-identity = "{ $title }"({ $id }, 폴더: { $folder })
 relay-identity-no-folder = "{ $title }"({ $id })
 relay-identity-id-only = { $id }
 relay-opening-pwsh = PowerShell 에서는 따옴표로 감싼 경로 앞에 & 를 붙여.
+relay-opening-bundle =
+    { "[" }sessiontower] 내 { $agent } 대화 { $identity } 를 이어서 해 줘.
+    먼저 이 인계 요약 파일을 한 번만 읽어 줘(알려진 비밀값은 마스킹됨): { $brief }
+    이전 맥락이나 잘린 턴의 전체 내용이 필요할 때만 다음 파일을 검색하거나 읽어 줘: { $transcript }
+relay-opening-bundle-note = 사용자 지시사항: { $note }
+relay-opening-bundle-note-pointer = BRIEF.md 상단의 "Steering instruction" 아래에 있는 사용자 지시사항을 읽어 줘.
+relay-opening-bundle-closing = 그다음 결정된 내용과 다음 할 일을 몇 줄로 요약하고 이어서 진행해 줘.
+relay-note-truncated = 참고: 지시사항이 300자를 넘어 인라인에서 잘렸습니다.
+relay-staging-fallback = 안내: 번들 스테이징이 대체 경로로 전환되었습니다({ $reason }).
+relay-rollback-partial = 경고: { $path } 의 번들을 완전히 정리하지 못했습니다. 직접 삭제하거나 sessiontower relay --clean 을 실행하세요.
+relay-clean-summary = 번들 { $removed }개 삭제, 없는 항목 { $pruned }개 정리, 남은 항목 { $remaining }개, 미검증 건너뜀 { $skipped }개.
+doctor-handoff-bundles = 인계 번들: 활성 { $active }개, 만료 삭제 { $expired }개, 루트 { $roots }개, 미검증 건너뜀 { $skipped }개, 손상 백업 { $backups }개
 relay-session-name = relay: { $title }
 relay-unsafe-path = 이 프로그램의 경로에 모든 셸에서 안전하게 감쌀 수 없는 문자가 있습니다. sessiontower 를 PATH 에 넣고 다시 시도하세요.
 relay-too-long = 넘기는 메시지가 1,200자를 넘습니다. sessiontower 를 더 짧은 경로에 설치하거나 PATH 에 넣으세요.
@@ -183,13 +195,16 @@ cli-arg-query = 제목, 폴더, 메시지에서 찾을 말(dir:, agent: 지원)
 cli-show = 세션 보기: 미리보기 요약, 쪽으로 나눈 대화 기록, 또는 대화 기록 전체 JSON
 cli-arg-reference = 세션: codex:019b2c4e 같은 에이전트:ID, 또는 모든 에이전트에서 하나로 정해지는 ID 앞부분
 cli-arg-brief = 목록의 미리보기 창과 같은 요약
-cli-arg-last = 요약에 넣을 턴 수(기본 8)
+cli-arg-last = 포함할 최근 N개 턴(요약 기본 8, --transcript 와도 함께 사용 가능)
+cli-show-from-turn = 1부터 시작하는 N번째 턴부터 대화 표시(--transcript 와 함께 사용)
 cli-arg-transcript = 정리한 대화 기록을 한 쪽씩
 cli-arg-page = 대화 기록의 쪽 번호(기본 1)
 cli-resume = 세션을 원래 에이전트와 폴더에서 이어 가기
 cli-arg-print = 실행하지 않고 명령만 출력
 cli-relay = 이 세션을 다른 에이전트(또는 같은 에이전트의 새 세션)로 넘기기
-cli-arg-to = 시작할 에이전트: claude, codex, agy 중 하나
+cli-arg-to = 시작할 에이전트: claude, codex, agy
+cli-relay-no-bundle = 번들 파일을 만들지 않고 명령 기반 시작 프롬프트 사용
+cli-relay-clean = 추적 중인 모든 인계 번들을 삭제하고 없는 레지스트리 항목 정리 중 하나
 cli-new = 에이전트의 새 세션 시작
 cli-arg-agent = 에이전트: claude, codex, agy 중 하나
 cli-new-cwd = 시작할 폴더(기본은 현재 폴더)

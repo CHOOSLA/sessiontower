@@ -113,6 +113,18 @@ relay-identity = "{ $title }" ({ $id }, 文件夹: { $folder })
 relay-identity-no-folder = "{ $title }" ({ $id })
 relay-identity-id-only = { $id }
 relay-opening-pwsh = 在 PowerShell 中，请在带引号的路径前加上 &。
+relay-opening-bundle =
+    { "[" }sessiontower] 请继续我的 { $agent } 对话 { $identity }。
+    请先阅读一次此交接摘要 (已知格式的敏感信息已脱敏): { $brief }
+    仅在需要更早的上下文或被截断轮次的全文时，再搜索或读取: { $transcript }
+relay-opening-bundle-note = 用户指示: { $note }
+relay-opening-bundle-note-pointer = 请阅读 BRIEF.md 顶部的 "Steering instruction" 中的用户指示。
+relay-opening-bundle-closing = 然后用几句话总结已决定的内容和下一步计划，并继续执行。
+relay-note-truncated = 提示: 用户指示超过 300 个字符，已在内联中截断。
+relay-staging-fallback = 提示: 交接包暂存已回退 ({ $reason })。
+relay-rollback-partial = 警告: 未能完全清理 { $path } 中的交接包，请手动删除或运行 sessiontower relay --clean。
+relay-clean-summary = 已删除 { $removed } 个交接包，清理 { $pruned } 个缺失记录，剩余 { $remaining } 个，跳过 { $skipped } 个未验证项。
+doctor-handoff-bundles = 交接包: 活跃 { $active } 个，过期清理 { $expired } 个，根目录 { $roots } 个，未验证跳过 { $skipped } 个，损坏备份 { $backups } 个
 relay-session-name = relay: { $title }
 relay-unsafe-path = 该程序路径包含无法在所有 Shell 中安全引用的字符。请将 sessiontower 加入 PATH 后重试。
 relay-too-long = 交接消息超过 1,200 字符。请将 sessiontower 安装到更短的路径或加入 PATH。
@@ -183,13 +195,16 @@ cli-arg-query = 在标题、文件夹和消息中搜索的词 (支持 dir: 和 a
 cli-show = 查看会话: 预览摘要、分页记录或完整 JSON
 cli-arg-reference = 会话引用: 如 codex:019b2c4e 的 agent:id，或全局唯一的 ID 前缀
 cli-arg-brief = 与列表预览窗格相同的摘要
-cli-arg-last = 摘要包含的轮数 (默认 8)
+cli-arg-last = 要包含的最近 N 轮 (摘要默认 8；也可与 --transcript 配合使用)
+cli-show-from-turn = 从第 N 轮 (从 1 开始) 起显示对话 (与 --transcript 配合使用)
 cli-arg-transcript = 分页输出清理后的对话记录
 cli-arg-page = 对话记录页码 (默认 1)
 cli-resume = 在原代理和原文件夹中恢复会话
 cli-arg-print = 仅打印命令而不执行
 cli-relay = 将此会话交接给其他代理 (或在同代理中开新会话)
 cli-arg-to = 目标代理: claude、codex 或 agy
+cli-relay-no-bundle = 跳过暂存交接包文件，使用基于命令的开场提示
+cli-relay-clean = 删除所有已跟踪的交接包并清理缺失的注册表记录
 cli-new = 启动代理的新会话
 cli-arg-agent = 代理: claude、codex 或 agy
 cli-new-cwd = 启动文件夹 (默认为当前文件夹)

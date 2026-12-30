@@ -79,13 +79,25 @@ fn load(ctx: &Context, reference: &str, json: bool) -> Result<(Session, Transcri
     }
 }
 
-/// `show <ref> --transcript [--page N]`: one page of the versioned page format.
-pub(crate) fn transcript(ctx: &Context, reference: &str, page: Option<usize>) -> ExitCode {
+/// `show <ref> --transcript [--last N | --from-turn N] [--page N]`: one page of the versioned page format.
+pub(crate) fn transcript(
+    ctx: &Context,
+    reference: &str,
+    last: Option<usize>,
+    from_turn: Option<usize>,
+    page: Option<usize>,
+) -> ExitCode {
     let (_, transcript) = match load(ctx, reference, false) {
         Ok(loaded) => loaded,
         Err(status) => return status,
     };
-    let pages = transcript.pages(&footer_bin(ctx).text);
+    let slice = last
+        .map(sessiontower_core::handoff::HandoffSlice::Last)
+        .or_else(|| from_turn.map(sessiontower_core::handoff::HandoffSlice::FromTurn));
+    let pages = match transcript.pages_with_slice(&footer_bin(ctx).text, slice) {
+        Ok(pages) => pages,
+        Err(_) => return ctx.error(10, "relay_refused", &ctx.lang.t("relay-unsafe-path"), false),
+    };
     let page = page.unwrap_or(1);
     let Some(text) = page.checked_sub(1).and_then(|i| pages.get(i)) else {
         let message = ctx.lang.t_args(

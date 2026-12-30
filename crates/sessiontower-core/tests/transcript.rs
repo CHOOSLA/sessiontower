@@ -376,3 +376,64 @@ fn turns_built_by_hand_page_the_same_way() {
     );
     assert!(page.contains("title: (untitled)\nfolder: -\n"));
 }
+
+#[test]
+fn sliced_transcript_preserves_flag_and_ref_in_every_pagination_footer() {
+    use sessiontower_core::handoff::HandoffSlice;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut records = Vec::new();
+    for i in 0..10 {
+        records.push(user(
+            &format!("question {i} {}", "q".repeat(5000)),
+            "2026-12-08T01:00:00Z",
+        ));
+        records.push(assistant(
+            json!([{"type":"tool_use","name":"Read","input":{"file_path":format!("src/{i}.rs")}},
+                   {"type":"text","text":format!("answer {i} {}", "a".repeat(5000))}]),
+            "2026-12-08T01:00:01Z",
+        ));
+    }
+    let session = claude_session(dir.path(), &records);
+    let t = Transcript::load(&session, &masker()).unwrap();
+
+    let last_pages = t
+        .pages_with_slice(BIN, Some(HandoffSlice::Last(5)))
+        .unwrap();
+    assert!(
+        last_pages.len() >= 2,
+        "expected >= 2 pages, got {}",
+        last_pages.len()
+    );
+    for (i, page) in last_pages.iter().enumerate() {
+        assert!(page.chars().count() <= PAGE_LIMIT);
+        if i + 1 < last_pages.len() {
+            assert!(
+                page.contains(&format!(
+                    "next: {BIN} show claude:abc --transcript --last 5 --page {}\n",
+                    i + 2
+                )),
+                "page {} footer missing --last 5: {}",
+                i + 1,
+                page.lines().last().unwrap()
+            );
+        }
+    }
+
+    let from_pages = t
+        .pages_with_slice(BIN, Some(HandoffSlice::FromTurn(16)))
+        .unwrap();
+    assert!(from_pages.len() >= 2);
+    assert!(from_pages[0].contains(&format!(
+        "next: {BIN} show claude:abc --transcript --from-turn 16 --page 2\n"
+    )));
+
+    // Clamped FromTurn > M emits clamped notice and returns the final turn.
+    let clamped = t
+        .pages_with_slice(BIN, Some(HandoffSlice::FromTurn(999)))
+        .unwrap();
+    assert!(clamped[0].contains("clamped to Turn #20 of 20"));
+
+    // Unsliced pages match v0.1.0 byte-for-byte.
+    assert_eq!(t.pages_with_slice(BIN, None).unwrap(), t.pages(BIN));
+}

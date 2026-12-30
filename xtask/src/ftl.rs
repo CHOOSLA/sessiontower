@@ -277,7 +277,11 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let long = "x".repeat(OPENING_MAX + 1);
-        fs::write(dir.join("en.ftl"), format!("relay-opening-bundle = {long}\n")).unwrap();
+        fs::write(
+            dir.join("en.ftl"),
+            format!("relay-opening-bundle = {long}\n"),
+        )
+        .unwrap();
         let files = check(&dir).unwrap();
         let _ = fs::remove_dir_all(&dir);
         assert!(files[0].fails());

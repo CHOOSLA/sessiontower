@@ -6,8 +6,10 @@
 
 use crate::{
     adapters::{TOOL_LINE_MAX, adapter},
+    handoff::HandoffSlice,
     mask::Masker,
     model::{Role, Session, Turn, UNTITLED},
+    relay::{RelayError, format_cli_ref},
     text::{one_line, timestamp},
 };
 use std::io;
@@ -93,17 +95,51 @@ impl Transcript {
     /// it only appears in footers.
     pub fn pages(&self, bin: &str) -> Vec<String> {
         let reference = self.session.reference();
-        let header = self.header();
+        self.pages_inner(bin, &reference, None, &self.turns, None)
+    }
+
+    /// Renders sliced pages (`--last <N>` or `--from-turn <N>`), validating and quoting `<ref>`
+    /// via `format_cli_ref` and preserving the slice flag in both `reserve` and every footer.
+    pub fn pages_with_slice(
+        &self,
+        bin: &str,
+        slice: Option<HandoffSlice>,
+    ) -> Result<Vec<String>, RelayError> {
+        let raw_ref = self.session.reference();
+        let formatted_ref = format_cli_ref(&raw_ref)?;
+        let (sliced, notice) = match slice {
+            None | Some(HandoffSlice::Smart | HandoffSlice::Full) => (self.turns.clone(), None),
+            Some(s) => slice_conversational_turns(&self.turns, s),
+        };
+        Ok(self.pages_inner(bin, &formatted_ref, slice, &sliced, notice.as_deref()))
+    }
+
+    fn pages_inner(
+        &self,
+        bin: &str,
+        reference: &str,
+        slice: Option<HandoffSlice>,
+        turns: &[Turn],
+        slice_notice: Option<&str>,
+    ) -> Vec<String> {
+        let mut header = self.header();
+        if let Some(notice) = slice_notice {
+            header.push_str(notice);
+            header.push('\n');
+        }
         // Reserve room for the longest footer this transcript could need.
         // +1 for the line end added before the footer when a split piece lacks one.
-        let reserve = footer(bin, &reference, 999_999, 1_000_000).chars().count() + 1;
+        let reserve = footer_with_slice(bin, reference, slice, 999_999, 1_000_000)
+            .chars()
+            .count()
+            + 1;
         let budget = PAGE_LIMIT.saturating_sub(reserve).max(2);
 
         let mut pages: Vec<String> = Vec::new();
         let mut page = header;
         let header_len = page.chars().count();
         let mut used = header_len;
-        for turn in &self.turns {
+        for turn in turns {
             let block = block(turn);
             let len = block.chars().count();
             // A blank line before every headed turn that is not first on its page.
@@ -153,7 +189,7 @@ impl Transcript {
                 if !page.ends_with('\n') {
                     page.push('\n');
                 }
-                page.push_str(&footer(bin, &reference, i + 1, total));
+                page.push_str(&footer_with_slice(bin, reference, slice, i + 1, total));
                 page
             })
             .collect()
@@ -191,14 +227,78 @@ impl Transcript {
 
 /// `— page i/n — next: …` or, on the last page, `— page n/n — end —`.
 pub fn footer(bin: &str, reference: &str, page: usize, total: usize) -> String {
+    footer_with_slice(bin, reference, None, page, total)
+}
+
+/// Variant of [`footer`] that preserves `--last <N>` or `--from-turn <N>`.
+pub fn footer_with_slice(
+    bin: &str,
+    reference: &str,
+    slice: Option<HandoffSlice>,
+    page: usize,
+    total: usize,
+) -> String {
     if page >= total {
         format!("— page {page}/{total} — end —\n")
     } else {
+        let slice_flag = match slice {
+            Some(HandoffSlice::Last(n)) => format!(" --last {n}"),
+            Some(HandoffSlice::FromTurn(n)) => format!(" --from-turn {n}"),
+            None | Some(HandoffSlice::Smart | HandoffSlice::Full) => String::new(),
+        };
         format!(
-            "— page {page}/{total} — next: {bin} show {reference} --transcript --page {}\n",
+            "— page {page}/{total} — next: {bin} show {reference} --transcript{slice_flag} --page {}\n",
             page + 1
         )
     }
+}
+
+/// Slices a flat turn list by conversational turn index (`Role::User | Role::Assistant`, 1-based),
+/// keeping owning `Role::Tool` lines attached to their conversational turn.
+fn slice_conversational_turns(turns: &[Turn], slice: HandoffSlice) -> (Vec<Turn>, Option<String>) {
+    // Group (start_idx, end_idx_exclusive) per conversational turn (1-based).
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    for (idx, t) in turns.iter().enumerate() {
+        if t.role != Role::Tool {
+            if let Some(last) = groups.last_mut() {
+                last.1 = idx;
+            }
+            groups.push((idx, turns.len()));
+        }
+    }
+    let total = groups.len();
+    if total == 0 {
+        return (Vec::new(), None);
+    }
+    let (start_1, notice) = match slice {
+        HandoffSlice::Last(n) => {
+            let take = n.min(total);
+            let s = total - take + 1;
+            (
+                s,
+                Some(format!("slice: last {n} (Turn #{s}..Turn #{total})")),
+            )
+        }
+        HandoffSlice::FromTurn(n) => {
+            if n > total {
+                (
+                    total,
+                    Some(format!(
+                        "slice: from_turn {n} (clamped to Turn #{total} of {total})"
+                    )),
+                )
+            } else {
+                let s = n.max(1);
+                (
+                    s,
+                    Some(format!("slice: from_turn {s} (Turn #{s}..Turn #{total})")),
+                )
+            }
+        }
+        HandoffSlice::Smart | HandoffSlice::Full => (1, None),
+    };
+    let start_idx = groups[start_1 - 1].0;
+    (turns[start_idx..].to_vec(), notice)
 }
 
 /// One turn as text: `### <role> · <time>` and the text, or `· <tool>: <target>`.

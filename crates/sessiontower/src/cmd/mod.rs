@@ -178,13 +178,26 @@ pub fn run(cli: Cli, started: Instant) -> ExitCode {
             last,
             json,
             ..
-        }) => show::brief(&context, &reference, last, json),
+        }) => show::brief(
+            &context,
+            &reference,
+            last.map(std::num::NonZeroUsize::get),
+            json,
+        ),
         Some(Command::Show {
             reference,
             transcript: true,
+            last,
+            from_turn,
             page,
             ..
-        }) => show::transcript(&context, &reference, page),
+        }) => show::transcript(
+            &context,
+            &reference,
+            last.map(std::num::NonZeroUsize::get),
+            from_turn.map(std::num::NonZeroUsize::get),
+            page,
+        ),
         Some(Command::Show {
             reference,
             json: true,
@@ -197,8 +210,19 @@ pub fn run(cli: Cli, started: Instant) -> ExitCode {
         Some(Command::Relay {
             reference,
             to,
+            no_bundle,
             print,
-        }) => relay::run(&context, &reference, to, print),
+            clean,
+            json,
+        }) => relay::run(
+            &context,
+            reference.as_deref(),
+            to,
+            no_bundle,
+            print,
+            clean,
+            json,
+        ),
         Some(Command::New { agent, cwd, print }) => new::run(&context, agent, cwd, print),
         Some(Command::Integrate { target }) => integrate::run(target),
         Some(Command::Skill {

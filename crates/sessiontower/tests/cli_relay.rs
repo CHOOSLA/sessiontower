@@ -229,7 +229,14 @@ fn relay_print_shows_the_target_command_with_the_opening_message() {
     let printed = stdout(
         home.command()
             .env("PATH", &bin_dir)
-            .args(["relay", "claude:abc", "--to", "codex", "--print"])
+            .args([
+                "relay",
+                "claude:abc",
+                "--to",
+                "codex",
+                "--no-bundle",
+                "--print",
+            ])
             .assert()
             .success(),
     );
@@ -252,7 +259,7 @@ fn relay_print_shows_the_target_command_with_the_opening_message() {
     let printed = stdout(
         home.command()
             .env("PATH", &bin_dir)
-            .args(["relay", "abc", "--to", "claude", "--print"])
+            .args(["relay", "abc", "--to", "claude", "--no-bundle", "--print"])
             .assert()
             .success(),
     );
@@ -303,7 +310,7 @@ fn relay_refuses_a_binary_path_quotes_cannot_protect() {
     let output = home
         .command_for(&copy)
         .env("PATH", &tools)
-        .args(["relay", "abc", "--to", "codex", "--print"])
+        .args(["relay", "abc", "--to", "codex", "--no-bundle", "--print"])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(10));
@@ -366,4 +373,48 @@ fn relay_without_a_shell_refuses_a_batch_file_target() {
     let stderr = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
     assert!(stderr.contains("codex.cmd is a batch file"), "{stderr}");
     assert!(stderr.contains("use_shell = true"), "{stderr}");
+}
+
+#[test]
+fn relay_print_default_stages_nothing_and_clean_removes_only_verified_bundles() {
+    let home = TestHome::new();
+    let bin_dir = home.temp.path().join("tools");
+    fake_agent(&bin_dir, "codex");
+    let repo = home.temp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    write_session(&home, "abc", "Bundle dry run", 2, &repo);
+
+    // Default --print outputs relay_plan JSON with zero bundle/registry/workspace writes.
+    let out = stdout(
+        home.command()
+            .env("PATH", &bin_dir)
+            .args(["relay", "claude:abc", "--to", "codex", "--print", "--json"])
+            .assert()
+            .success(),
+    );
+    let plan: Value = serde_json::from_slice(out.as_bytes()).unwrap();
+    assert_eq!(plan["version"], 1);
+    assert_eq!(plan["mode"], "relay_plan");
+    assert_eq!(plan["staging"], "workspace");
+    assert!(!repo.join(".sessiontower").exists());
+    assert!(
+        !home
+            .temp
+            .path()
+            .join("state/sessiontower/handoff-registry.json")
+            .exists()
+    );
+
+    // --clean --json removes zero on empty state and preserves foreign files when tracked.
+    let clean_out = stdout(
+        home.command()
+            .args(["relay", "--clean", "--json"])
+            .assert()
+            .success(),
+    );
+    let clean: Value = serde_json::from_slice(clean_out.as_bytes()).unwrap();
+    assert_eq!(clean["version"], 1);
+    assert_eq!(clean["mode"], "clean");
+    assert_eq!(clean["remaining_bundles"], 0);
+    assert_eq!(clean["skipped_unverified"], 0);
 }

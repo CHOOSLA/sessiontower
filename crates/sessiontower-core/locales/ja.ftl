@@ -113,6 +113,18 @@ relay-identity = "{ $title }" ({ $id }, フォルダ: { $folder })
 relay-identity-no-folder = "{ $title }" ({ $id })
 relay-identity-id-only = { $id }
 relay-opening-pwsh = PowerShell では引用符付きパスの前に & を付けてください。
+relay-opening-bundle =
+    { "[" }sessiontower] { $agent } の会話 { $identity } を続けてください。
+    最初にこの要約を一度読んでください (既知形式の秘密情報はマスク済み): { $brief }
+    以前の詳細や省略されたターンの全文が必要な場合のみ、次を検索または参照してください: { $transcript }
+relay-opening-bundle-note = ユーザー指示: { $note }
+relay-opening-bundle-note-pointer = BRIEF.md 冒頭の "Steering instruction" にあるユーザー指示を読んでください。
+relay-opening-bundle-closing = その後、決定事項と次の手順を数行でまとめてから作業を続けてください。
+relay-note-truncated = 注意: 指示が 300 文字を超えたため、インラインで省略しました。
+relay-staging-fallback = 通知: バンドルの配置がフォールバックしました ({ $reason })。
+relay-rollback-partial = 警告: { $path } のバンドルを完全に削除できませんでした。手動で削除するか sessiontower relay --clean を実行してください。
+relay-clean-summary = { $removed } 件削除、{ $pruned } 件の欠損エントリを整理、残り { $remaining } 件、未検証のため { $skipped } 件スキップ。
+doctor-handoff-bundles = 引き継ぎバンドル: 有効 { $active } 件、期限切れ削除 { $expired } 件、ルート { $roots } 件、未検証スキップ { $skipped } 件、破損バックアップ { $backups } 件
 relay-session-name = relay: { $title }
 relay-unsafe-path = この実行ファイルのパスには全シェルで安全に引用できない文字が含まれています。sessiontower を PATH に追加して再試行してください。
 relay-too-long = 引き継ぎメッセージが 1,200 文字を超えます。sessiontower を短いパスに配置するか PATH に追加してください。
@@ -183,13 +195,16 @@ cli-arg-query = タイトル、フォルダ、発言から探す語句 (dir:, ag
 cli-show = セッション表示: 要約、ページ分割ログ、または全ログ JSON
 cli-arg-reference = セッション参照: codex:019b2c4e のような agent:id、または一意な ID 接頭辞
 cli-arg-brief = 一覧のプレビュー欄と同じ要約
-cli-arg-last = 要約に含めるターン数 (既定 8)
+cli-arg-last = 含める最新 N ターン (要約の既定は 8。--transcript でも有効)
+cli-show-from-turn = 1 始まりのターン N 以降の会話を表示 (--transcript と併用)
 cli-arg-transcript = 整形済み会話ログをページ単位で出力
 cli-arg-page = 会話ログのページ番号 (既定 1)
 cli-resume = セッションを元のエージェントとフォルダで再開
 cli-arg-print = 実行せずにコマンドだけ表示
 cli-relay = このセッションを別のエージェント (または同エージェントの新規セッション) へ引き継ぎ
 cli-arg-to = 起動先エージェント: claude, codex, agy
+cli-relay-no-bundle = バンドルを作成せずコマンドベースの開始プロンプトを使う
+cli-relay-clean = 追跡中の全バンドルを削除し、欠損エントリを整理する
 cli-new = エージェントの新規セッションを開始
 cli-arg-agent = エージェント: claude, codex, agy
 cli-new-cwd = 開始フォルダ (既定はカレントフォルダ)

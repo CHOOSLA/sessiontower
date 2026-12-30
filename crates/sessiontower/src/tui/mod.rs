@@ -68,7 +68,9 @@ pub(crate) fn run(ctx: &mut Context, script: Option<&Path>, started: Instant) ->
     }
     match result {
         Ok(app::Outcome::Resume(reference)) => resume::run(ctx, &reference, false),
-        Ok(app::Outcome::Relay { reference, to }) => relay::run(ctx, &reference, to, false),
+        Ok(app::Outcome::Relay { reference, to }) => {
+            relay::run(ctx, Some(&reference), Some(to), false, false, false, false)
+        }
         Ok(app::Outcome::New { agent, cwd }) => new::start(ctx, agent, &cwd, false),
         Ok(app::Outcome::Quit) => ExitCode::SUCCESS,
         Ok(app::Outcome::NoAgents) => {

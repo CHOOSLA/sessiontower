@@ -115,6 +115,18 @@ relay-identity = "{ $title }" ({ $id }, folder: { $folder })
 relay-identity-no-folder = "{ $title }" ({ $id })
 relay-identity-id-only = { $id }
 relay-opening-pwsh = In PowerShell, put & before the quoted path.
+relay-opening-bundle =
+    { "[" }sessiontower] Continue my { $agent } conversation { $identity }.
+    First, read this handoff brief once (secrets in known formats are masked): { $brief }
+    Only if you need earlier details or full text of a truncated turn, search or read: { $transcript }
+relay-opening-bundle-note = User instruction: { $note }
+relay-opening-bundle-note-pointer = Read the user's instruction under "Steering instruction" at the top of BRIEF.md.
+relay-opening-bundle-closing = Then summarize in a few lines what was decided and what is next, and continue from there.
+relay-note-truncated = Note: steering instruction exceeded 300 characters and was truncated inline.
+relay-staging-fallback = Notice: staged bundle fell back ({ $reason }).
+relay-rollback-partial = Warning: could not fully clean up staged bundle at { $path }; remove it manually or run sessiontower relay --clean.
+relay-clean-summary = Removed { $removed } bundles, pruned { $pruned } missing entries, { $remaining } remaining, { $skipped } skipped as unverified.
+doctor-handoff-bundles = Handoff bundles: { $active } active, { $expired } expired removed, { $roots } roots, { $skipped } skipped unverified, { $backups } corrupt backups
 relay-session-name = relay: { $title }
 relay-unsafe-path = This program's path has a character that cannot be quoted safely for every shell. Put sessiontower on PATH and try again.
 relay-too-long = The relay message would be longer than 1,200 characters. Install sessiontower in a shorter path or put it on PATH.
@@ -189,13 +201,16 @@ cli-arg-query = Words to find in titles, folders and messages (supports dir: and
 cli-show = Show a session: preview brief, paged transcript, or whole transcript as JSON
 cli-arg-reference = The session: agent:id such as codex:019b2c4e, or an id prefix unique across agents
 cli-arg-brief = The preview brief, as in the list's preview pane
-cli-arg-last = Turns in the brief (default 8)
+cli-arg-last = Latest N turns to include (brief default 8; also filters --transcript)
+cli-show-from-turn = Show conversational turns starting from 1-based turn N (with --transcript)
 cli-arg-transcript = The cleaned transcript, one page at a time
 cli-arg-page = Page of the transcript (default 1)
 cli-resume = Resume a session in its own agent and folder
 cli-arg-print = Print the command instead of running it
 cli-relay = Start another agent (or a new session of the same one) on this session
 cli-arg-to = The agent to start: claude, codex or agy
+cli-relay-no-bundle = Skip staging bundle files and use the command-based opening prompt
+cli-relay-clean = Remove all tracked handoff bundles and prune missing registry entries
 cli-new = Start a new session of an agent
 cli-arg-agent = The agent: claude, codex or agy
 cli-new-cwd = Folder to start in (default: the current folder)

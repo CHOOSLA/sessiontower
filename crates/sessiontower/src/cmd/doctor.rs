@@ -4,7 +4,11 @@ use super::{Context, skill};
 use crate::tui::theme::color_warnings;
 use serde::Serialize;
 use sessiontower_core::{
-    index::INDEX_FILE, model::AgentId, state::LaunchStats, text::terminal_line,
+    handoff::{self, HandoffRegistry},
+    index::INDEX_FILE,
+    model::AgentId,
+    state::{self, LaunchStats},
+    text::terminal_line,
 };
 use std::{fs, path::PathBuf, process::ExitCode};
 
@@ -55,6 +59,29 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
         .collect();
     let last_launch = LaunchStats::read(&ctx.paths.state);
     let bytes = fs::metadata(ctx.paths.cache.join(INDEX_FILE)).map_or(0, |m| m.len());
+    let protected = ctx.config.protected_paths(&ctx.env);
+    let temp_root = handoff::temp_handoff_root(&ctx.env, &ctx.paths.state);
+    let sweep = HandoffRegistry::sweep_and_save(
+        &ctx.paths.state,
+        std::slice::from_ref(&temp_root),
+        &protected,
+        state::now_ms(),
+        ctx.config.relay.bundle_ttl_hours,
+        ctx.config.relay.max_bundles,
+        false,
+    )
+    .unwrap_or_default();
+    let reg_roots: std::collections::HashSet<PathBuf> =
+        HandoffRegistry::read_only(&ctx.paths.state)
+            .map(|r| r.bundles.into_iter().map(|b| b.root_dir).collect())
+            .unwrap_or_default();
+    let handoff_bundles = serde_json::json!({
+        "active": sweep.remaining_bundles,
+        "expired_removed": sweep.removed_bundles,
+        "roots": reg_roots.len(),
+        "skipped_unverified": sweep.skipped_unverified,
+        "corrupt_backups": sweep.corrupt_backups,
+    });
     if json {
         println!(
             "{}",
@@ -64,6 +91,7 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                 "cache": {"path": ctx.paths.cache, "entries": refresh.sessions.len(), "bytes": bytes},
                 "state": {"path": ctx.paths.state},
                 "last_launch": last_launch,
+                "handoff_bundles": handoff_bundles,
                 "config_warnings": ctx.config.warnings.iter().map(ToString::to_string).collect::<Vec<_>>(),
                 "color_warnings": colors,
                 "skill_warnings": skills,
@@ -141,6 +169,19 @@ pub(crate) fn run(ctx: &Context, json: bool) -> ExitCode {
                         "state",
                         terminal_line(&ctx.paths.state.to_string_lossy()).into()
                     ),
+                ]
+            )
+        );
+        println!(
+            "{}",
+            ctx.lang.t_args(
+                "doctor-handoff-bundles",
+                &[
+                    ("active", (sweep.remaining_bundles as u64).into()),
+                    ("expired", (sweep.removed_bundles as u64).into()),
+                    ("roots", (reg_roots.len() as u64).into()),
+                    ("skipped", (sweep.skipped_unverified as u64).into()),
+                    ("backups", (sweep.corrupt_backups as u64).into()),
                 ]
             )
         );

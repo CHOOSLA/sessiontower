@@ -417,3 +417,459 @@ fn rollback_removes_verified_bundle_and_keeps_modified_bundle() {
     );
     assert!(dirty_dir.join(BUNDLE_META_FILE).exists());
 }
+
+// ---------------------------------------------------------------- US1 (T009) ---
+
+fn make_session_with_cwd(
+    agent: sessiontower_core::model::AgentId,
+    id: &str,
+    title: &str,
+    cwd: Option<&Path>,
+) -> sessiontower_core::model::Session {
+    let mut s = sessiontower_core::model::Session::new(agent, id, "unused.jsonl").unwrap();
+    s.set_title(title).unwrap();
+    s.cwd = cwd.map(Path::to_path_buf);
+    s.first_at = Some(1_798_600_000_000);
+    s.last_at = Some(1_798_603_600_000);
+    s
+}
+
+#[test]
+fn us1_bundle_brief_budget_opening_goal_and_metadata_ladder() {
+    use sessiontower_core::handoff::{
+        BRIEF_CAP, HandoffOptions, HandoffSlice, build_handoff_brief,
+    };
+    use sessiontower_core::mask::Masker;
+    use sessiontower_core::model::{AgentId, Role, Turn};
+
+    let masker = Masker::new(&[]).unwrap();
+    let long_title = format!("{} {}", "T".repeat(120), "end");
+    let long_folder = format!("/{}", "segment/".repeat(40));
+    let session = make_session_with_cwd(
+        AgentId::Codex,
+        "019b2c4e-1234-5678-9abc-def012345678",
+        &long_title,
+        Some(Path::new(&long_folder)),
+    );
+
+    // Assistant-first session so Turn #U1 == Turn #2.
+    let mut turns = vec![Turn {
+        role: Role::Assistant,
+        at: Some(1_798_600_000_000),
+        text: "Welcome".into(),
+    }];
+    turns.push(Turn {
+        role: Role::User,
+        at: Some(1_798_600_001_000),
+        text: "ORIGINAL OPENING GOAL for auth redirect".into(),
+    });
+    for i in 0..20 {
+        turns.push(Turn {
+            role: Role::Assistant,
+            at: Some(1_798_600_002_000 + i * 1000),
+            text: format!("Reply {i} {}", "x".repeat(1500)),
+        });
+    }
+
+    // Smart brief drops Turn #2, so ## Opening goal MUST appear with Turn #2.
+    let smart = build_handoff_brief(&session, &turns, &masker, &HandoffOptions::default(), 8);
+    assert!(smart.chars <= BRIEF_CAP, "{}", smart.chars);
+    assert_eq!(smart.text.chars().count(), smart.chars);
+    assert!(smart.text.starts_with("# sessiontower handoff brief v1\n"));
+    assert!(smart.text.contains("## Opening goal\nTurn #2 (user"));
+    assert!(
+        smart
+            .text
+            .contains("ORIGINAL OPENING GOAL for auth redirect")
+    );
+    assert!(smart.text.contains("## How to continue\n"));
+
+    // Full slice clipped by 24,000 chars drops Turn #2, so ## Opening goal MUST be reinstated.
+    let full_opts = HandoffOptions {
+        slice: HandoffSlice::Full,
+        ..Default::default()
+    };
+    let full = build_handoff_brief(&session, &turns, &masker, &full_opts, 8);
+    assert!(full.chars <= BRIEF_CAP);
+    assert!(full.text.contains("## Opening goal\nTurn #2 (user"));
+    assert!(full.omitted_older_turns > 0);
+
+    // Clamped FromTurn (N > M) emits exact header line.
+    let clamped_opts = HandoffOptions {
+        slice: HandoffSlice::FromTurn(999),
+        ..Default::default()
+    };
+    let clamped = build_handoff_brief(&session, &turns, &masker, &clamped_opts, 8);
+    assert!(
+        clamped
+            .text
+            .contains("slice: from_turn 999 (clamped to Turn #22 of 22)\n"),
+        "{}",
+        clamped.text
+    );
+
+    // Short session where Turn #U1 stays present untruncated omits ## Opening goal.
+    let short_turns = vec![
+        Turn {
+            role: Role::User,
+            at: None,
+            text: "Short goal".into(),
+        },
+        Turn {
+            role: Role::Assistant,
+            at: None,
+            text: "Short reply".into(),
+        },
+    ];
+    let short = build_handoff_brief(
+        &session,
+        &short_turns,
+        &masker,
+        &HandoffOptions::default(),
+        8,
+    );
+    assert!(!short.text.contains("## Opening goal\n"));
+}
+
+#[test]
+fn us1_footprint_allowlist_and_per_artifact_secret_counting() {
+    use sessiontower_core::handoff::{
+        FootprintKind, HandoffOptions, build_handoff_brief, collect_footprints,
+        render_handoff_transcript,
+    };
+    use sessiontower_core::mask::Masker;
+    use sessiontower_core::model::{AgentId, Role, Turn};
+
+    let key = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let custom_tok = "MockTok123456";
+    let masker = Masker::new(&[r"MockTok[0-9]+".into()]).unwrap();
+    let session = make_session_with_cwd(
+        AgentId::Claude,
+        "1f3a9c2b-0000-0000-0000-000000000000",
+        "Tool audit",
+        Some(Path::new("/repo")),
+    );
+    let turns = vec![
+        Turn {
+            role: Role::User,
+            at: None,
+            text: format!("Use {custom_tok}"),
+        },
+        Turn {
+            role: Role::Tool,
+            at: None,
+            text: format!("Bash: curl -H 'Authorization: Bearer {key}'"),
+        },
+        Turn {
+            role: Role::Tool,
+            at: None,
+            text: "grep: AuthGuard".into(),
+        },
+        Turn {
+            role: Role::Tool,
+            at: None,
+            text: "glob: src/**/*.rs".into(),
+        },
+        Turn {
+            role: Role::Tool,
+            at: None,
+            text: "ls: src/".into(),
+        },
+        Turn {
+            role: Role::Tool,
+            at: None,
+            text: "ask_question: which option?".into(),
+        },
+        Turn {
+            role: Role::Tool,
+            at: None,
+            text: "Read".into(),
+        },
+        Turn {
+            role: Role::Tool,
+            at: None,
+            text: "custom_unknown_tool: foo".into(),
+        },
+        Turn {
+            role: Role::Assistant,
+            at: None,
+            text: "Done".into(),
+        },
+    ];
+    let (fps, omitted) = collect_footprints(&turns, &masker);
+    assert_eq!(omitted, 0);
+    assert_eq!(fps.len(), 4);
+    assert!(
+        fps.iter()
+            .any(|f| f.kind == FootprintKind::Command && !f.label.contains("ghp_"))
+    );
+    assert!(
+        fps.iter()
+            .any(|f| f.kind == FootprintKind::File && f.label.starts_with("grep:"))
+    );
+    assert!(
+        fps.iter()
+            .any(|f| f.kind == FootprintKind::File && f.label.starts_with("glob:"))
+    );
+    assert!(
+        fps.iter()
+            .any(|f| f.kind == FootprintKind::File && f.label.starts_with("ls:"))
+    );
+    assert!(!fps.iter().any(|f| f.label.contains("ask_question")));
+    assert!(!fps.iter().any(|f| f.label.contains("custom_unknown_tool")));
+
+    // Steering note secret lives ONLY in BRIEF.md, never in TRANSCRIPT.md count.
+    let opts = HandoffOptions {
+        note: Some(format!("Rotate {key}")),
+        ..Default::default()
+    };
+    let brief = build_handoff_brief(&session, &turns, &masker, &opts, 8);
+    let (transcript, t_masked) = render_handoff_transcript(&session, &turns, &masker);
+    assert!(!brief.text.contains(key));
+    assert!(!brief.text.contains(custom_tok));
+    assert!(!transcript.contains(key));
+    assert!(!transcript.contains(custom_tok));
+    assert!(transcript.contains("- ask_question: which option?"));
+    assert!(transcript.contains("- custom_unknown_tool: foo"));
+    assert_eq!(t_masked, 2, "transcript counts only transcript secrets");
+    assert!(
+        brief.masked_secrets > t_masked,
+        "brief also includes note secret"
+    );
+}
+
+#[test]
+fn us1_git_exclude_standard_nested_worktree_submodule_negation_and_symlink_stop() {
+    use sessiontower_core::handoff::{ensure_git_exclude, resolve_git_exclude_path};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let protected = Vec::new();
+
+    // 1. Standard repo + nested packages/web/
+    let repo = tmp.path().join("repo");
+    let nested = repo.join("packages/web");
+    fs::create_dir_all(&nested).unwrap();
+    let status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&repo)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let resolved = resolve_git_exclude_path(&nested).unwrap().unwrap();
+    let git_reported = std::process::Command::new("git")
+        .args([
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "info/exclude",
+        ])
+        .current_dir(&nested)
+        .output()
+        .unwrap();
+    assert!(git_reported.status.success());
+    let git_path = PathBuf::from(String::from_utf8_lossy(&git_reported.stdout).trim());
+    assert_eq!(
+        fs::canonicalize(&resolved).unwrap(),
+        fs::canonicalize(&git_path).unwrap()
+    );
+
+    let out = ensure_git_exclude(&nested, &protected);
+    assert!(out.updated, "{out:?}");
+    let check = std::process::Command::new("git")
+        .args(["check-ignore", "-q", ".sessiontower/"])
+        .current_dir(&nested)
+        .status()
+        .unwrap();
+    assert!(check.success());
+    // Idempotent second call.
+    let out2 = ensure_git_exclude(&nested, &protected);
+    assert!(!out2.updated, "already excluded");
+
+    // 2. Broad parent .gitignore negation fallback (`!*`)
+    let neg_repo = tmp.path().join("neg_repo");
+    fs::create_dir_all(neg_repo.join(".git/info")).unwrap();
+    fs::write(neg_repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(neg_repo.join(".git/config"), "[core]\n").unwrap();
+    fs::write(neg_repo.join(".gitignore"), "!*\n").unwrap();
+    let neg_out = ensure_git_exclude(&neg_repo, &protected);
+    assert!(!neg_out.updated);
+    assert!(neg_out.warning.is_some());
+
+    // 3. Linked worktree (<wt_gitdir>/gitdir back-link + commondir)
+    let wt_dir = tmp.path().join("linked_wt");
+    fs::create_dir_all(&wt_dir).unwrap();
+    let wt_git = repo.join(".git/worktrees/wt1");
+    fs::create_dir_all(&wt_git).unwrap();
+    fs::write(wt_git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(wt_git.join("commondir"), "../..\n").unwrap();
+    fs::write(
+        wt_git.join("gitdir"),
+        format!("{}\n", wt_dir.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(
+        wt_dir.join(".git"),
+        format!("gitdir: {}\n", wt_git.display()),
+    )
+    .unwrap();
+    let wt_exc = resolve_git_exclude_path(&wt_dir).unwrap().unwrap();
+    assert_eq!(
+        fs::canonicalize(&wt_exc).unwrap(),
+        fs::canonicalize(repo.join(".git/info/exclude")).unwrap()
+    );
+
+    // 4. External unrelated gitdir refused.
+    let bad_wt = tmp.path().join("bad_wt");
+    fs::create_dir_all(&bad_wt).unwrap();
+    let fake_git = tmp.path().join("fake_git");
+    fs::create_dir_all(fake_git.join("info")).unwrap();
+    fs::write(fake_git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(fake_git.join("config"), "[core]\n").unwrap();
+    fs::write(
+        bad_wt.join(".git"),
+        format!("gitdir: {}\n", fake_git.display()),
+    )
+    .unwrap();
+    assert!(resolve_git_exclude_path(&bad_wt).is_err());
+
+    // 5. Broken .git inside superproject MUST stop and never climb to parent .git.
+    let broken_sub = repo.join("broken_sub");
+    fs::create_dir_all(&broken_sub).unwrap();
+    fs::write(broken_sub.join(".git"), "gitdir: /nonexistent/dir\n").unwrap();
+    assert!(resolve_git_exclude_path(&broken_sub).is_err());
+
+    // 6. Hardlink info/exclude refused.
+    let hl_repo = tmp.path().join("hl_repo");
+    fs::create_dir_all(hl_repo.join(".git/info")).unwrap();
+    fs::write(hl_repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    fs::write(hl_repo.join(".git/config"), "[core]\n").unwrap();
+    let exc_file = hl_repo.join(".git/info/exclude");
+    fs::write(&exc_file, "").unwrap();
+    let other_link = tmp.path().join("other_link");
+    if fs::hard_link(&exc_file, &other_link).is_ok() {
+        let hl_out = ensure_git_exclude(&hl_repo, &protected);
+        assert!(!hl_out.updated);
+        assert!(hl_out.warning.is_some());
+    }
+}
+
+#[test]
+fn us1_stage_bundle_220_turns_and_missing_cwd_decouples_to_user_temp() {
+    use sessiontower_core::handoff::{
+        HandoffOptions, StagingMode, bundle_registry_entry, stage_bundle,
+    };
+    use sessiontower_core::mask::Masker;
+    use sessiontower_core::model::{AgentId, Role, Turn};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let env = test_env(tmp.path());
+    let cfg = Config::parse("");
+    let protected = cfg.protected_paths(&env);
+    let state_dir = paths(&env).state;
+    let masker = Masker::new(&[]).unwrap();
+
+    // Workspace repo with 220 turns.
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&repo)
+        .status()
+        .unwrap();
+    let session = make_session_with_cwd(
+        AgentId::Claude,
+        "1f3a9c2b-1111-2222-3333-444455556666",
+        "Large session",
+        Some(&repo),
+    );
+    let mut turns = Vec::new();
+    for i in 0..110 {
+        turns.push(Turn {
+            role: Role::User,
+            at: Some(1_798_600_000_000 + i * 2000),
+            text: format!("User turn {i} {}", "u".repeat(500)),
+        });
+        turns.push(Turn {
+            role: Role::Assistant,
+            at: Some(1_798_600_001_000 + i * 2000),
+            text: format!("Assistant turn {i} {}", "a".repeat(500)),
+        });
+    }
+    let opts = HandoffOptions {
+        note: Some("Continue cleanly".into()),
+        ..Default::default()
+    };
+    let bundle = stage_bundle(
+        &session,
+        &turns,
+        &masker,
+        &opts,
+        8,
+        &repo,
+        false,
+        &env,
+        &state_dir,
+        &protected,
+        1_798_603_921_000,
+    );
+    assert_eq!(bundle.staging, StagingMode::Workspace);
+    assert!(bundle.git_exclude_updated);
+    let bdir = bundle.bundle_dir.as_ref().unwrap();
+    assert!(bdir.join(BRIEF_FILE).is_file());
+    assert!(bdir.join(TRANSCRIPT_FILE).is_file());
+    assert!(bdir.join(BUNDLE_META_FILE).is_file());
+    assert!(bundle_registry_entry(&bundle).is_some());
+    assert!(bundle.brief.chars <= 24_000);
+    let status = std::process::Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(
+        status.stdout.is_empty(),
+        "dirty git status: {}",
+        String::from_utf8_lossy(&status.stdout)
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(bdir).unwrap().permissions().mode() & 0o077, 0);
+        assert_eq!(
+            fs::metadata(bdir.join(BRIEF_FILE))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o077,
+            0
+        );
+    }
+
+    // Missing session.cwd falls back to UserTemp, never creating $HOME/.sessiontower/.
+    let home = env.home.clone();
+    let missing_session = make_session_with_cwd(
+        AgentId::Codex,
+        "2a3b4c5d-0000-0000-0000-000000000000",
+        "Missing cwd",
+        None,
+    );
+    let fb = stage_bundle(
+        &missing_session,
+        &turns[..4],
+        &masker,
+        &HandoffOptions::default(),
+        8,
+        &home,
+        true,
+        &env,
+        &state_dir,
+        &protected,
+        1_798_603_922_000,
+    );
+    assert_eq!(fb.staging, StagingMode::UserTemp);
+    assert!(!home.join(".sessiontower").exists());
+    // Clean up test temp bundle.
+    if let Some(entry) = bundle_registry_entry(&fb) {
+        let _ = remove_verified_bundle(&entry, &protected);
+    }
+}

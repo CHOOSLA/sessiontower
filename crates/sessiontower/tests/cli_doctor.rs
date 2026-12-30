@@ -44,6 +44,11 @@ fn reports_homes_counts_warnings_and_state() {
     assert!(body["cache"]["entries"].is_u64());
     assert!(body["state"]["path"].is_string());
     assert!(body["last_launch"].is_null());
+    assert!(body["handoff_bundles"]["active"].is_u64());
+    assert!(body["handoff_bundles"]["expired_removed"].is_u64());
+    assert!(body["handoff_bundles"]["roots"].is_u64());
+    assert!(body["handoff_bundles"]["skipped_unverified"].is_u64());
+    assert!(body["handoff_bundles"]["corrupt_backups"].is_u64());
 }
 
 #[test]

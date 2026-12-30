@@ -69,10 +69,17 @@ pub enum Command {
         reference: String,
         #[arg(long, conflicts_with = "transcript")]
         brief: bool,
-        #[arg(long, value_name = "N", requires = "brief")]
-        last: Option<usize>,
+        #[arg(long, value_name = "N", conflicts_with = "from_turn")]
+        last: Option<std::num::NonZeroUsize>,
         #[arg(long)]
         transcript: bool,
+        #[arg(
+            long,
+            value_name = "N",
+            requires = "transcript",
+            conflicts_with = "last"
+        )]
+        from_turn: Option<std::num::NonZeroUsize>,
         #[arg(long, value_name = "N", requires = "transcript")]
         page: Option<usize>,
         #[arg(long, conflicts_with = "transcript")]
@@ -85,12 +92,27 @@ pub enum Command {
         print: bool,
     },
     Relay {
-        #[arg(value_name = "REF")]
-        reference: String,
-        #[arg(long, value_name = "AGENT")]
-        to: sessiontower_core::model::AgentId,
-        #[arg(long)]
+        #[arg(
+            value_name = "REF",
+            required_unless_present = "clean",
+            conflicts_with = "clean"
+        )]
+        reference: Option<String>,
+        #[arg(
+            long,
+            value_name = "AGENT",
+            required_unless_present = "clean",
+            conflicts_with = "clean"
+        )]
+        to: Option<sessiontower_core::model::AgentId>,
+        #[arg(long, conflicts_with = "clean")]
+        no_bundle: bool,
+        #[arg(long, conflicts_with = "clean")]
         print: bool,
+        #[arg(long)]
+        clean: bool,
+        #[arg(long)]
+        json: bool,
     },
     New {
         agent: sessiontower_core::model::AgentId,

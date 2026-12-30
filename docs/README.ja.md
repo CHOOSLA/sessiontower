@@ -36,7 +36,7 @@ Claude Code, Codex, Antigravity のローカル AI コーディングセッシ�
 
 ## 対応エージェント
 
-Claude Code (`claude`), Codex CLI (`codex`), Antigravity CLI (`agy`)。保存先パス、フォルダ移動時の安全コピー、シークレットマスクの詳細は [引き継ぎの仕組み](how-relay-works.md) をご覧ください。
+Claude Code (`claude`), Codex CLI (`codex`), Antigravity CLI (`agy`)。引き継ぎフロー図やバンドル構造、シークレットマスクの詳細は [引き継ぎの仕組み](how-relay-works.md) をご覧ください。
 
 ## インストール
 
@@ -80,11 +80,26 @@ sessiontower relay claude:1f3a --copy      # マスク済み Markdown をコピ�
 sessiontower new codex                     # 現在のフォルダで新規開始
 ```
 
-TUI 内では文字入力で絞り込み、`Enter` で再開、`Tab` で別エージェントへ引き継ぎ、`Ctrl+O` で新規開始、`Ctrl+D` で現在のフォルダのみ表示、`Ctrl+R` でプレビュースクロール、`Ctrl+L` で言語切替ができます。
+## TUI 主なショートカット
+
+| キー | 動作 |
+|------|------|
+| 文字入力 / `Ctrl+U` | セッション検索 (`dir:`, `agent:` 対応) / クリア |
+| `↑` / `↓` | 選択移動 |
+| `Enter` | 元のエージェントとフォルダで再開 |
+| `Tab` | 引き継ぎピッカー (`1`..`3` 起動, `n` メモ, `s` 範囲, `c` コピー, `e` 保存) |
+| `Ctrl+O` | 現在のフォルダで新規セッション開始 |
+| `Ctrl+D` | 全フォルダ / 現在のフォルダのみ切替 |
+| `Ctrl+A` | エージェント絞り込み切替 |
+| `Ctrl+R` | Markdown プレビューのスクロール切替 (マウスホイール対応) |
+| `Ctrl+L` | 表示言語をリアルタイム切替 (`en`, `ko`, `ja`, `zh`, `es`) |
+| `Esc` | ピッカーを閉じる / 終了 |
+
+マウス操作や `[keys]` カスタマイズは [Usage](usage.md#tui-keys-and-mouse) をご覧ください。
 
 ## ターミナルとシェルのショートカット
 
-現在のフォルダで `Alt+Shift+N`(Windows/Linux) または `Cmd+Shift+N`(macOS) からすぐ起動できます。
+`sessiontower integrate <target>` で現在のフォルダからすぐ起動できるスニペットを出力します。
 
 ```sh
 sessiontower integrate zsh >> ~/.zshrc
@@ -92,7 +107,27 @@ sessiontower integrate pwsh >> $PROFILE
 sessiontower integrate ghostty >> ~/.config/ghostty/config
 ```
 
-WezTerm, Ghostty, kitty, Alacritty, Rio, foot, Windows Terminal, tmux, Zellij, zsh, bash, fish, PowerShell, Nushell, Elvish, xonsh, Clink の 17 環境に対応しています。一覧は [Usage](usage.md#terminal-and-shell-hotkeys) をご覧ください。
+| 対象 | 貼り付け先 | デフォルトキー |
+|------|------------|----------------|
+| `wezterm` | `wezterm.lua` (`config` 作成後) | Alt+Shift+N (Win/Linux) / Cmd+Shift+N (macOS) |
+| `ghostty` | `~/.config/ghostty/config` | Alt+Shift+N / Cmd+Shift+N |
+| `kitty` | `~/.config/kitty/kitty.conf` | Alt+Shift+N (Linux) / Cmd+Shift+N (macOS) |
+| `alacritty` | `~/.config/alacritty/alacritty.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `rio` | `~/.config/rio/config.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `foot` | `~/.config/foot/foot.ini` | Alt+Shift+N |
+| `wt` (`windows-terminal`) | Windows Terminal `settings.json` | Alt+Shift+N |
+| `tmux` | `~/.tmux.conf` (tmux 3.2+) | Alt+Shift+N または prefix, R |
+| `zellij` | `~/.config/zellij/config.kdl` | Alt+Shift+N |
+| `zsh` | `~/.zshrc` | Alt+Shift+N または Ctrl+X, R |
+| `bash` | `~/.bashrc` | Alt+Shift+N または Ctrl+X, R |
+| `fish` | `~/.config/fish/config.fish` | Alt+Shift+N または Ctrl+X, R |
+| `pwsh` (`powershell`) | `$PROFILE` | Alt+Shift+N |
+| `nushell` (`nu`) | `~/.config/nushell/config.nu` | Alt+Shift+N または Ctrl+O |
+| `elvish` | `~/.config/elvish/rc.elv` | Alt+Shift+N または Ctrl+O |
+| `xonsh` | `~/.xonshrc` | Alt+Shift+N または Ctrl+X, R |
+| `clink` (`cmd`) | Clink スクリプトフォルダ (`clink info`) | Alt+Shift+N または Ctrl+X, R |
+
+詳細は [Usage](usage.md#terminal-and-shell-hotkeys) をご覧ください。
 
 ## ドキュメント
 

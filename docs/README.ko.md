@@ -38,7 +38,7 @@ AI 코딩 도구를 여러 개 쓰다 보면 대화 기록이 에이전트별 �
 
 ## 지원 에이전트
 
-Claude Code(`claude`), Codex CLI(`codex`), Antigravity CLI(`agy`). 기본 저장 경로와 폴더 이동 안전 복사, 비밀값 마스킹 동작은 [인계 동작 원리](how-relay-works.md)를 참고하세요.
+Claude Code(`claude`), Codex CLI(`codex`), Antigravity CLI(`agy`). 릴레이 흐름도와 번들 구조, 비밀값 마스킹 상세는 [인계 동작 원리](how-relay-works.md)를 참고하세요.
 
 ## 설치
 
@@ -82,11 +82,26 @@ sessiontower relay claude:1f3a --copy      # 마스킹된 마크다운 클립보
 sessiontower new codex                     # 현재 폴더에서 새 세션 시작
 ```
 
-TUI 안에서는 바로 글자를 입력해 검색하고, `Enter`로 이어 열기, `Tab`으로 다른 에이전트에 넘기기, `Ctrl+O`로 새 세션 열기, `Ctrl+D`로 현재 폴더만 보기, `Ctrl+R`로 미리보기 스크롤, `Ctrl+L`로 언어 전환을 할 수 있습니다.
+## TUI 주요 단축키
+
+| 키 | 동작 |
+|----|------|
+| 글자 입력 / `Ctrl+U` | 세션 검색 (`dir:`, `agent:` 지원) / 검색어 비우기 |
+| `↑` / `↓` | 세션 선택 이동 |
+| `Enter` | 원래 에이전트와 폴더에서 바로 이어 열기 |
+| `Tab` | 릴레이 피커 열기 (`1`..`3` 바로 실행, `n` 메모, `s` 범위, `c` 복사, `e` 저장) |
+| `Ctrl+O` | 현재 폴더에서 새 세션 시작 |
+| `Ctrl+D` | 전체 폴더 / 현재 폴더만 보기 전환 |
+| `Ctrl+A` | 에이전트 탭 순환 (전체, Claude, Codex, Antigravity) |
+| `Ctrl+R` | 마크다운 미리보기 스크롤 전환 (마우스 휠 지원) |
+| `Ctrl+L` | 표시 언어 실시간 전환 (`en`, `ko`, `ja`, `zh`, `es`) |
+| `Esc` | 창 닫기 또는 종료 |
+
+마우스 조작과 `[keys]` 단축키 변경은 [사용법 문서](usage.md#tui-keys-and-mouse)를 참고하세요.
 
 ## 터미널과 셸 단축키 연결
 
-현재 폴더에서 `Alt+Shift+N`(Windows/Linux) 또는 `Cmd+Shift+N`(macOS)으로 `sessiontower`를 바로 열 수 있습니다.
+`sessiontower integrate <target>`을 실행하면 현재 폴더에서 단축키 한 번으로 여는 설정 스니펫을 출력합니다.
 
 ```sh
 sessiontower integrate zsh >> ~/.zshrc
@@ -94,7 +109,27 @@ sessiontower integrate pwsh >> $PROFILE
 sessiontower integrate ghostty >> ~/.config/ghostty/config
 ```
 
-WezTerm, Ghostty, kitty, Alacritty, Rio, foot, Windows Terminal, tmux, Zellij, zsh, bash, fish, PowerShell, Nushell, Elvish, xonsh, Clink 등 17개 환경을 지원합니다. 전체 목록과 상세 설정은 [사용법 문서](usage.md#terminal-and-shell-hotkeys)에서 볼 수 있습니다.
+| 대상 | 붙여 넣을 위치 | 기본 키 |
+|------|----------------|---------|
+| `wezterm` | `wezterm.lua` (`config` 생성 이후) | Alt+Shift+N (Win/Linux) / Cmd+Shift+N (macOS) |
+| `ghostty` | `~/.config/ghostty/config` | Alt+Shift+N / Cmd+Shift+N |
+| `kitty` | `~/.config/kitty/kitty.conf` | Alt+Shift+N (Linux) / Cmd+Shift+N (macOS) |
+| `alacritty` | `~/.config/alacritty/alacritty.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `rio` | `~/.config/rio/config.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `foot` | `~/.config/foot/foot.ini` | Alt+Shift+N |
+| `wt` (`windows-terminal`) | Windows Terminal `settings.json` | Alt+Shift+N |
+| `tmux` | `~/.tmux.conf` (tmux 3.2+) | Alt+Shift+N 또는 prefix, R |
+| `zellij` | `~/.config/zellij/config.kdl` | Alt+Shift+N |
+| `zsh` | `~/.zshrc` | Alt+Shift+N 또는 Ctrl+X, R |
+| `bash` | `~/.bashrc` | Alt+Shift+N 또는 Ctrl+X, R |
+| `fish` | `~/.config/fish/config.fish` | Alt+Shift+N 또는 Ctrl+X, R |
+| `pwsh` (`powershell`) | `$PROFILE` | Alt+Shift+N |
+| `nushell` (`nu`) | `~/.config/nushell/config.nu` | Alt+Shift+N 또는 Ctrl+O |
+| `elvish` | `~/.config/elvish/rc.elv` | Alt+Shift+N 또는 Ctrl+O |
+| `xonsh` | `~/.xonshrc` | Alt+Shift+N 또는 Ctrl+X, R |
+| `clink` (`cmd`) | Clink 스크립트 폴더 (`clink info`) | Alt+Shift+N 또는 Ctrl+X, R |
+
+Ghostty AppleScript, Linux D-Bus IPC 및 데스크톱 터미널 `PATH` 주의사항은 [사용법 문서](usage.md#terminal-and-shell-hotkeys)에서 볼 수 있습니다.
 
 ## 상세 문서
 

@@ -36,7 +36,7 @@ Coding agent sessions end up scattered across separate folders for Claude Code, 
 
 ## Supported agents
 
-Claude Code (`claude`), Codex CLI (`codex`), and Antigravity CLI (`agy`). See [how relay works](docs/how-relay-works.md) for default paths, folder relocation safety, and secret masking.
+Claude Code (`claude`), Codex CLI (`codex`), and Antigravity CLI (`agy`). See [how relay works](docs/how-relay-works.md) for the relay flow diagram, bundle layout, and secret masking.
 
 ## Install
 
@@ -80,11 +80,26 @@ sessiontower relay claude:1f3a --copy      # copy masked Markdown to clipboard
 sessiontower new codex                     # start a new session here
 ```
 
-Inside the TUI: type to filter, `Enter` resumes, `Tab` hands off to another agent, `Ctrl+O` starts a new session, `Ctrl+D` toggles current folder only, `Ctrl+R` scrolls the preview, and `Ctrl+L` switches language.
+## TUI shortcuts
+
+| Key | Action |
+|-----|--------|
+| Type / `Ctrl+U` | Filter sessions (`dir:`, `agent:`) / clear filter |
+| `↑` / `↓` | Move selection |
+| `Enter` | Resume in the original agent and folder |
+| `Tab` | Open relay picker (`1`..`3` launch, `n` note, `s` slice, `c` copy, `e` export) |
+| `Ctrl+O` | Start a new session in the current folder |
+| `Ctrl+D` | Toggle all folders / current folder only |
+| `Ctrl+A` | Cycle agent filter (All, Claude, Codex, Antigravity) |
+| `Ctrl+R` | Focus / scroll the Markdown preview (or use mouse wheel) |
+| `Ctrl+L` | Switch language live (`en`, `ko`, `ja`, `zh`, `es`) |
+| `Esc` | Close picker or quit |
+
+See [Usage](docs/usage.md#tui-keys-and-mouse) for mouse controls and custom `[keys]` bindings.
 
 ## Terminal and shell hotkeys
 
-Bind `Alt+Shift+N` (Windows and Linux) or `Cmd+Shift+N` (macOS) to open `sessiontower` in your current folder:
+Run `sessiontower integrate <target>` to print a ready-to-paste snippet that opens `sessiontower` in your current folder:
 
 ```sh
 sessiontower integrate zsh >> ~/.zshrc
@@ -92,7 +107,27 @@ sessiontower integrate pwsh >> $PROFILE
 sessiontower integrate ghostty >> ~/.config/ghostty/config
 ```
 
-Supports 17 targets: WezTerm, Ghostty, kitty, Alacritty, Rio, foot, Windows Terminal, tmux, Zellij, zsh, bash, fish, PowerShell, Nushell, Elvish, xonsh, and Clink. See the full table in [Usage](docs/usage.md#terminal-and-shell-hotkeys).
+| Target | Where to paste | Default key |
+|--------|----------------|-------------|
+| `wezterm` | `wezterm.lua` (after `config`) | Alt+Shift+N (Win/Linux) / Cmd+Shift+N (macOS) |
+| `ghostty` | `~/.config/ghostty/config` | Alt+Shift+N / Cmd+Shift+N |
+| `kitty` | `~/.config/kitty/kitty.conf` | Alt+Shift+N (Linux) / Cmd+Shift+N (macOS) |
+| `alacritty` | `~/.config/alacritty/alacritty.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `rio` | `~/.config/rio/config.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `foot` | `~/.config/foot/foot.ini` | Alt+Shift+N |
+| `wt` (`windows-terminal`) | Windows Terminal `settings.json` | Alt+Shift+N |
+| `tmux` | `~/.tmux.conf` (tmux 3.2+) | Alt+Shift+N or prefix, R |
+| `zellij` | `~/.config/zellij/config.kdl` | Alt+Shift+N |
+| `zsh` | `~/.zshrc` | Alt+Shift+N or Ctrl+X, R |
+| `bash` | `~/.bashrc` | Alt+Shift+N or Ctrl+X, R |
+| `fish` | `~/.config/fish/config.fish` | Alt+Shift+N or Ctrl+X, R |
+| `pwsh` (`powershell`) | `$PROFILE` | Alt+Shift+N |
+| `nushell` (`nu`) | `~/.config/nushell/config.nu` | Alt+Shift+N or Ctrl+O |
+| `elvish` | `~/.config/elvish/rc.elv` | Alt+Shift+N or Ctrl+O |
+| `xonsh` | `~/.xonshrc` | Alt+Shift+N or Ctrl+X, R |
+| `clink` (`cmd`) | Clink scripts dir (`clink info`) | Alt+Shift+N or Ctrl+X, R |
+
+Details on Ghostty AppleScript / D-Bus IPC and desktop terminal `PATH` behavior are in [Usage](docs/usage.md#terminal-and-shell-hotkeys).
 
 ## Documentation
 

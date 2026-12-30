@@ -36,7 +36,7 @@
 
 ## 支持的代理
 
-Claude Code (`claude`)、Codex CLI (`codex`) 与 Antigravity CLI (`agy`)。默认存储路径、目录迁移保护与脱敏机制见 [交接原理](how-relay-works.md)。
+Claude Code (`claude`)、Codex CLI (`codex`) 与 Antigravity CLI (`agy`)。交接流程图、交接包结构与脱敏细节见 [交接原理](how-relay-works.md)。
 
 ## 安装
 
@@ -80,11 +80,26 @@ sessiontower relay claude:1f3a --copy      # 复制脱敏后的 Markdown 到剪�
 sessiontower new codex                     # 在当前目录开启新会话
 ```
 
-在 TUI 中：直接输入即可搜索，`Enter` 恢复会话，`Tab` 交接给其他代理，`Ctrl+O` 新建会话，`Ctrl+D` 仅看当前目录，`Ctrl+R` 滚动预览，`Ctrl+L` 切换语言。
+## TUI 常用快捷键
+
+| 按键 | 功能 |
+|------|------|
+| 直接输入 / `Ctrl+U` | 搜索会话（支持 `dir:`、`agent:`） / 清空搜索 |
+| `↑` / `↓` | 移动选择 |
+| `Enter` | 在原代理与原目录继续会话 |
+| `Tab` | 打开交接选择器（`1`..`3` 立即启动，`n` 备注，`s` 范围，`c` 复制，`e` 导出） |
+| `Ctrl+O` | 在当前目录开启新会话 |
+| `Ctrl+D` | 切换全部目录 / 仅当前目录 |
+| `Ctrl+A` | 切换代理筛选标签 |
+| `Ctrl+R` | 聚焦并滚动 Markdown 预览（支持鼠标滚轮） |
+| `Ctrl+L` | 实时切换界面语言（`en`, `ko`, `ja`, `zh`, `es`） |
+| `Esc` | 关闭弹窗或退出 |
+
+鼠标操作与 `[keys]` 自定义详见 [Usage](usage.md#tui-keys-and-mouse)。
 
 ## 终端与 Shell 快捷键
 
-在当前目录通过 `Alt+Shift+N`（Windows/Linux）或 `Cmd+Shift+N`（macOS）快速打开：
+运行 `sessiontower integrate <target>` 输出配置片段，一键在当前目录唤起 `sessiontower`：
 
 ```sh
 sessiontower integrate zsh >> ~/.zshrc
@@ -92,7 +107,27 @@ sessiontower integrate pwsh >> $PROFILE
 sessiontower integrate ghostty >> ~/.config/ghostty/config
 ```
 
-支持 WezTerm、Ghostty、kitty、Alacritty、Rio、foot、Windows Terminal、tmux、Zellij、zsh、bash、fish、PowerShell、Nushell、Elvish、xonsh 与 Clink 共 17 个目标。完整列表见 [Usage](usage.md#terminal-and-shell-hotkeys)。
+| 目标 | 粘贴位置 | 默认快捷键 |
+|------|----------|------------|
+| `wezterm` | `wezterm.lua` (`config` 之后) | Alt+Shift+N (Win/Linux) / Cmd+Shift+N (macOS) |
+| `ghostty` | `~/.config/ghostty/config` | Alt+Shift+N / Cmd+Shift+N |
+| `kitty` | `~/.config/kitty/kitty.conf` | Alt+Shift+N (Linux) / Cmd+Shift+N (macOS) |
+| `alacritty` | `~/.config/alacritty/alacritty.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `rio` | `~/.config/rio/config.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `foot` | `~/.config/foot/foot.ini` | Alt+Shift+N |
+| `wt` (`windows-terminal`) | Windows Terminal `settings.json` | Alt+Shift+N |
+| `tmux` | `~/.tmux.conf` (tmux 3.2+) | Alt+Shift+N 或 prefix, R |
+| `zellij` | `~/.config/zellij/config.kdl` | Alt+Shift+N |
+| `zsh` | `~/.zshrc` | Alt+Shift+N 或 Ctrl+X, R |
+| `bash` | `~/.bashrc` | Alt+Shift+N 或 Ctrl+X, R |
+| `fish` | `~/.config/fish/config.fish` | Alt+Shift+N 或 Ctrl+X, R |
+| `pwsh` (`powershell`) | `$PROFILE` | Alt+Shift+N |
+| `nushell` (`nu`) | `~/.config/nushell/config.nu` | Alt+Shift+N 或 Ctrl+O |
+| `elvish` | `~/.config/elvish/rc.elv` | Alt+Shift+N 或 Ctrl+O |
+| `xonsh` | `~/.xonshrc` | Alt+Shift+N 或 Ctrl+X, R |
+| `clink` (`cmd`) | Clink 脚本目录 (`clink info`) | Alt+Shift+N 或 Ctrl+X, R |
+
+更多说明见 [Usage](usage.md#terminal-and-shell-hotkeys)。
 
 ## 文档
 

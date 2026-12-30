@@ -1,12 +1,17 @@
 # How relay works
 
-```text
-  1. Pick any session          2. Press Tab (optional n/s/d/c/e)    3. Target reads BRIEF.md once
- +--------------------+       +----------------------------------+       +---------------------------+
- | Claude / Codex /   |  -->  | 1..3 launch target (2-key fast   |  -->  | .sessiontower/handoff/    |
- | Antigravity (local)|       | path), or c copy / e export      |       | <id>/BRIEF.md +           |
- +--------------------+       +----------------------------------+       | TRANSCRIPT.md (masked)    |
-                                                                         +---------------------------+
+```mermaid
+flowchart TD
+  A["1. Pick a session (Claude / Codex / AGY)"] --> B["2. Press Tab in TUI (or run sessiontower relay)"]
+  B --> C{"Choose action"}
+  C -->|"1..3 Launch target (optional n / s / d)"| D["Mask secrets before truncation"]
+  C -->|"c Copy / e Export"| E["Masked Markdown to clipboard, OSC 52, or file"]
+  D --> F{"Target workspace writable?"}
+  F -->|"Yes (default)"| G["Stage .sessiontower/handoff/id (BRIEF.md + TRANSCRIPT.md + bundle.json)"]
+  F -->|"Read-only or shared"| H["Fallback to UserTemp bundle or --no-bundle paged CLI"]
+  G --> I["Hide via .git/info/exclude and register 24h TTL"]
+  I --> J["Target agent reads BRIEF.md once and continues"]
+  H --> J
 ```
 
 ## Two-tier handoff bundles

@@ -7,7 +7,6 @@ use crate::{
     mask::Masker,
     model::{Role, Session, Turn, UNTITLED},
     relay::{cut, cut_middle, resolve_masked_title},
-    state,
     text::{one_line, timestamp},
 };
 use serde::{Deserialize, Serialize};
@@ -412,6 +411,30 @@ pub enum DeleteOutcome {
     SkippedUnverified,
 }
 
+fn write_registry_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    let tmp_path = tmp.into_temp_path();
+    for attempt in 0..12u32 {
+        match fs::rename(&tmp_path, path) {
+            Ok(()) => return Ok(()),
+            Err(e)
+                if cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied && attempt < 11 =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!("retry loop always returns on final attempt")
+}
+
 impl HandoffRegistry {
     pub fn path(state_dir: &Path) -> PathBuf {
         state_dir.join(REGISTRY_FILE)
@@ -505,7 +528,7 @@ impl HandoffRegistry {
         }
 
         let json = serde_json::to_vec_pretty(&recovered).map_err(io::Error::other)?;
-        state::write_atomic(&path, &json)?;
+        write_registry_atomic(&path, &json)?;
         Ok((recovered, 1, true))
     }
 
@@ -514,12 +537,30 @@ impl HandoffRegistry {
         let lock_path = Self::lock_path(state_dir);
         ensure_safe_write_target(&lock_path, protected)?;
         fs::create_dir_all(state_dir)?;
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(&lock_path)?;
+        let mut file = None;
+        for attempt in 0..12u32 {
+            match OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(&lock_path)
+            {
+                Ok(f) => {
+                    file = Some(f);
+                    break;
+                }
+                Err(e)
+                    if cfg!(windows)
+                        && e.kind() == io::ErrorKind::PermissionDenied
+                        && attempt < 11 =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let file = file.expect("retry loop either sets file or returns error");
         file.lock()?;
         Ok(file)
     }
@@ -537,7 +578,7 @@ impl HandoffRegistry {
         reg.bundles.retain(|b| b.bundle_dir != entry.bundle_dir);
         reg.bundles.push(entry);
         let json = serde_json::to_vec_pretty(&reg).map_err(io::Error::other)?;
-        state::write_atomic(&reg_path, &json)
+        write_registry_atomic(&reg_path, &json)
     }
 
     /// Sweeps expired or over-cap bundles (or all verified bundles when `clean_all` is true).
@@ -621,7 +662,7 @@ impl HandoffRegistry {
         report.corrupt_backups = corrupt_backups;
         if reg.bundles.len() != before || corrupt_backups > 0 {
             let json = serde_json::to_vec_pretty(&reg).map_err(io::Error::other)?;
-            state::write_atomic(&reg_path, &json)?;
+            write_registry_atomic(&reg_path, &json)?;
         }
         Ok(report)
     }

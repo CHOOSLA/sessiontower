@@ -474,9 +474,10 @@ impl<'a> App<'a> {
                 target,
                 clip_max,
             );
-            if is_copy {
+            drop(raw_turns);
+            let done = if is_copy {
                 if !is_ssh && crate::clipboard::try_native_clipboard(&exp.text) {
-                    let _ = tx.send(ModalActionDone {
+                    ModalActionDone {
                         status: lang.t_args(
                             "picker-copy-confirmed",
                             &[
@@ -485,11 +486,11 @@ impl<'a> App<'a> {
                             ],
                         ),
                         osc52_seq: None,
-                    });
-                    return;
-                }
-                if is_tty && let Some(seq) = crate::clipboard::format_osc52(&exp.text, in_tmux) {
-                    let _ = tx.send(ModalActionDone {
+                    }
+                } else if is_tty
+                    && let Some(seq) = crate::clipboard::format_osc52(&exp.text, in_tmux)
+                {
+                    ModalActionDone {
                         status: lang.t_args(
                             "picker-copy-osc52",
                             &[
@@ -498,55 +499,50 @@ impl<'a> App<'a> {
                             ],
                         ),
                         osc52_seq: Some(seq),
-                    });
-                    return;
-                }
-                match sessiontower_core::handoff::write_export_auto(
-                    target_dir, &home, &session, &exp.text, &protected,
-                ) {
-                    Ok(path) => {
-                        let _ = tx.send(ModalActionDone {
+                    }
+                } else {
+                    match sessiontower_core::handoff::write_export_auto(
+                        target_dir, &home, &session, &exp.text, &protected,
+                    ) {
+                        Ok(path) => ModalActionDone {
                             status: lang.t_args(
                                 "picker-copy-fallback",
                                 &[("path", path.to_string_lossy().into_owned().into())],
                             ),
                             osc52_seq: None,
-                        });
-                    }
-                    Err(e) => {
-                        let _ = tx.send(ModalActionDone {
+                        },
+                        Err(e) => ModalActionDone {
                             status: lang
                                 .t_args("picker-export-error", &[("detail", e.to_string().into())]),
                             osc52_seq: None,
-                        });
+                        },
                     }
                 }
             } else {
                 match sessiontower_core::handoff::write_export_auto(
                     target_dir, &home, &session, &exp.text, &protected,
                 ) {
-                    Ok(path) => {
-                        let _ = tx.send(ModalActionDone {
-                            status: lang.t_args(
-                                "picker-export-saved",
-                                &[
-                                    ("path", path.to_string_lossy().into_owned().into()),
-                                    ("chars", (exp.chars as u64).into()),
-                                    ("masked", (exp.masked_secrets as u64).into()),
-                                ],
-                            ),
-                            osc52_seq: None,
-                        });
-                    }
-                    Err(e) => {
-                        let _ = tx.send(ModalActionDone {
-                            status: lang
-                                .t_args("picker-export-error", &[("detail", e.to_string().into())]),
-                            osc52_seq: None,
-                        });
-                    }
+                    Ok(path) => ModalActionDone {
+                        status: lang.t_args(
+                            "picker-export-saved",
+                            &[
+                                ("path", path.to_string_lossy().into_owned().into()),
+                                ("chars", (exp.chars as u64).into()),
+                                ("masked", (exp.masked_secrets as u64).into()),
+                            ],
+                        ),
+                        osc52_seq: None,
+                    },
+                    Err(e) => ModalActionDone {
+                        status: lang
+                            .t_args("picker-export-error", &[("detail", e.to_string().into())]),
+                        osc52_seq: None,
+                    },
                 }
-            }
+            };
+            drop(exp);
+            super::memory::release_unused_heap();
+            let _ = tx.send(done);
         });
         self.pending_modal_action = Some(rx);
     }

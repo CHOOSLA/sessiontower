@@ -135,6 +135,7 @@ pub fn format_osc52(text: &str, in_tmux: bool) -> Option<Vec<u8>> {
 }
 
 /// Strips NUL characters and converts lone `\n` to `\r\n` without doubling existing `\r\n`.
+#[cfg(any(windows, test))]
 pub fn normalize_win32_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut prev_cr = false;
@@ -154,6 +155,7 @@ pub fn normalize_win32_text(text: &str) -> String {
 
 /// Runs the three required Win32 clipboard privacy/history exclusion formats BEFORE calling
 /// `SetClipboardData(CF_UNICODETEXT, ...)`. Aborts without calling `set_text` if any fails.
+#[cfg(any(windows, test))]
 pub fn run_win32_privacy_gate(
     mut set_format: impl FnMut(&'static str) -> bool,
     set_text: impl FnOnce() -> bool,

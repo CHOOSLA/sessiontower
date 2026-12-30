@@ -1,13 +1,15 @@
 <!--
 Sync Impact Report
-- Version change: 1.0.0 → 1.0.1 (PATCH: wording)
-- Modified principles: none; only the title changes, from the working name agent-relay to
-  sessiontower
+- Version change: 1.0.1 -> 1.1.0 (MINOR: Principle V extended for local handoff/export)
+- Modified principles: V. Local Only (explicitly permits user-initiated Copy/Export of
+  secret-masked handoff documents to user-owned local files, local OS clipboard with Windows
+  history/cloud exclusion formats, interactive terminal OSC 52 escape sequences on the active
+  terminal stream, and owner-only auto-expiring masked workspace/temp handoff bundles; states
+  explicitly that persistent caches under cache_dir remain strictly agent-store-only)
 - Added sections: none
 - Removed sections: none
 - Templates requiring updates: none
-- Follow-up TODOs: none. TODO(PROJECT_NAME) is resolved: an npm package already installs an
-  `agent-relay` command, and the crates.io names were taken.
+- Follow-up TODOs: none
 -->
 
 # sessiontower Constitution
@@ -59,13 +61,26 @@ Being slow would remove the reason to use it.
 
 ### V. Local Only
 
-The tool MUST NOT make network requests, collect telemetry, or send transcript content
-anywhere. Handoff passes context to another locally installed agent only. Caches live under
-the user's cache directory and contain nothing that is not already on disk in the agents' own
+The tool MUST NOT make network requests, collect telemetry, invoke cloud or local LLMs, or
+transmit transcript content in the background. Handoff passes context to another locally
+installed agent only. Persistent caches under the user's cache directory (`cache_dir`) remain
+strictly agent-store-only and contain nothing that is not already on disk in the agents' own
 stores.
 
+The following user-initiated local operations are explicitly permitted when secret masking is
+applied first:
+
+- Copy/Export of secret-masked handoff documents to user-owned local files;
+- writing secret-masked handoff text to the local OS clipboard (setting Windows history and
+  cloud-sync exclusion formats);
+- emitting interactive terminal OSC 52 escape sequences on the active terminal stream when
+  requested by the user in an interactive terminal session; and
+- staging owner-only (`0700`/`0600` on Unix; user-profile ACL-safe temp directory on Windows)
+  auto-expiring masked workspace or temporary handoff bundles tracked for cleanup.
+
 Rationale: transcripts contain code, credentials and personal context. Users must be able to
-adopt the tool without a security review.
+adopt the tool without a security review, and any user-requested local export or handoff
+artifact stays masked, owner-scoped, and strictly on the user's machine.
 
 ### VI. One Core, Many Front-Ends
 
@@ -114,4 +129,4 @@ Amendments are made by pull request that updates this file, bumps the version by
 rules (MAJOR: principle removed or redefined; MINOR: principle or section added; PATCH:
 wording), and updates dependent templates if affected.
 
-**Version**: 1.0.1 | **Ratified**: 2026-12-09 | **Last Amended**: 2026-12-21
+**Version**: 1.1.0 | **Ratified**: 2026-12-09 | **Last Amended**: 2026-12-30

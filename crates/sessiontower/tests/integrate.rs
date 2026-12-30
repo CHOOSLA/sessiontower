@@ -529,14 +529,19 @@ fn check(home: &TestHome, program: &Path) {
                     .iter()
                     .filter(|l| l.contains("sessiontower "))
                     .collect();
-                assert_eq!(
-                    runs,
-                    [
-                        &"sessiontower --after-exit close",
-                        &"sessiontower --after-exit close </dev/tty"
-                    ],
-                    "{text}"
-                );
+                let expected_runs: Vec<&str> = if target == "zsh" {
+                    vec![
+                        "sessiontower --after-exit close",
+                        r#"sessiontower --after-exit close <"$TTY""#,
+                        "sessiontower --after-exit close </dev/tty",
+                    ]
+                } else {
+                    vec![
+                        "sessiontower --after-exit close",
+                        "sessiontower --after-exit close </dev/tty",
+                    ]
+                };
+                assert_eq!(runs, expected_runs.iter().collect::<Vec<_>>(), "{text}");
                 match target {
                     "zsh" => {
                         for req in [

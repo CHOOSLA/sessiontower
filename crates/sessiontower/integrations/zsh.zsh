@@ -2,10 +2,12 @@
 # prompt; you come back to the same prompt when the agent or the list exits. Add to ~/.zshrc.
 sessiontower-widget() {
   zle -I
-  # The terminal itself, not the /dev/tty alias, when stdin already is one (macOS kqueue
-  # cannot wait on the alias).
+  # Prefer the real TTY device ($TTY, e.g. /dev/ttys001) over the /dev/tty alias because ZLE
+  # redirects stdin to /dev/null and macOS kqueue cannot poll /dev/tty.
   if [ -t 0 ]; then
     sessiontower --after-exit close
+  elif [ -n "${TTY:-}" ] && [ -r "$TTY" ]; then
+    sessiontower --after-exit close <"$TTY"
   else
     sessiontower --after-exit close </dev/tty
   fi

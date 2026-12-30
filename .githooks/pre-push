@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+if [ "${SESSIONTOWER_SKIP_PREFLIGHT:-0}" = "1" ]; then
+  exit 0
+fi
+
+# Git for Windows prepends /usr/bin (GNU coreutils `link.exe`) ahead of MSVC `link.exe`.
+# Move /usr/bin to the end so MSVC links binaries while `sh`/`bash` stay available to tests.
+case "$(uname -s 2>/dev/null || true)" in
+  MINGW*|MSYS*)
+    rest=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vx '/usr/bin' | paste -sd ':' -)
+    if [ -n "$rest" ]; then
+      PATH="$rest:/usr/bin"
+      export PATH
+    fi
+    ;;
+esac
+
+echo "[pre-push] running cargo xtask preflight..." >&2
+exec cargo xtask preflight

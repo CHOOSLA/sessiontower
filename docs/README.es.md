@@ -43,7 +43,7 @@ Las conversaciones de programación con IA acaban dispersas en carpetas distinta
 - **Busca al instante por título, carpeta y tus mensajes.** Escribe en la lista para búsqueda difusa en títulos, carpetas y nombres de agente, o coincidencia por palabras en lo que escribiste. Filtra con `dir:<texto>` y `agent:<prefijo>`.
 - **Lee historiales en Markdown desde el mensaje más reciente.** Las conversaciones abren en el último turno con encabezados, listas de verificación, tablas alineadas y bloques de código cerrados. Pasa el ratón por la vista previa y usa la rueda, o pulsa `Ctrl+R` para navegar con teclado.
 - **Reanuda de forma segura incluso tras mover carpetas (`Enter`).** Si una carpeta de Claude Code se movió o renombró, sessiontower copia un duplicado idéntico byte a byte solo cuando el destino está vacío (o extiende una copia prefijo anterior) y rechaza sobrescribir historiales divergentes.
-- **Abre con un atajo desde tu terminal o shell.** `sessiontower integrate <target>` genera fragmentos listos para WezTerm, tmux, Zellij, kitty, Windows Terminal, zsh, bash, fish y PowerShell.
+- **Abre con un atajo desde tu terminal o shell.** `sessiontower integrate <target>` genera fragmentos listos para WezTerm, Ghostty, kitty, Alacritty, Rio, foot, Windows Terminal, tmux, Zellij, zsh, bash, fish, PowerShell, Nushell, Elvish, xonsh y Clink.
 - **5 idiomas con cambio en vivo (`Ctrl+L`).** Incluye inglés, coreano, japonés, chino simplificado y español en la TUI, la ayuda de CLI y el mensaje inicial de relevo, sin modificar `config.toml`.
 
 ## Instalar
@@ -147,19 +147,27 @@ Las seis acciones principales (`resume`, `relay`, `new_session`, `folder_toggle`
 
 | Destino | Dónde añadirlo | Tecla por defecto |
 |---------|----------------|-------------------|
-| `wezterm` | `wezterm.lua` (tras crear `config`) | Leader, luego Shift+N |
-| `tmux` | `~/.tmux.conf` (tmux 3.2 o superior) | prefix, luego R |
-| `zellij` | `~/.config/zellij/config.kdl` | Alt+R |
-| `kitty` | `~/.config/kitty/kitty.conf` | Ctrl+Shift+R |
-| `wt` | Windows Terminal `settings.json` (en `actions`) | Ctrl+Shift+R |
-| `zsh` | `~/.zshrc` | Ctrl+X, luego R |
-| `bash` | `~/.bashrc` | Ctrl+X, luego R |
-| `fish` | `~/.config/fish/config.fish` | Ctrl+X, luego R |
-| `pwsh` | `$PROFILE` | Ctrl+X, luego R |
+| `wezterm` | `wezterm.lua` (tras crear `config`, usa `phys:N` para IME) | Alt+Shift+N (Windows/Linux) / Cmd+Shift+N (macOS) |
+| `ghostty` | `~/.config/ghostty/config` (envía `\x1bN` al widget de shell; comentarios incluyen `+new-window -e` en Linux y AppleScript en macOS 1.3+) | Alt+Shift+N / Cmd+Shift+N |
+| `kitty` | `~/.config/kitty/kitty.conf` | Alt+Shift+N (Linux) / Cmd+Shift+N (macOS) |
+| `alacritty` | `~/.config/alacritty/alacritty.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `rio` | `~/.config/rio/config.toml` (envía `\x1bN` al widget de shell) | Alt+Shift+N / Cmd+Shift+N |
+| `foot` | `~/.config/foot/foot.ini` (envía `\x1bN` al widget de shell) | Alt+Shift+N |
+| `wt` (`windows-terminal`) | Windows Terminal `settings.json` (`actions` y `keybindings`) | Alt+Shift+N |
+| `tmux` | `~/.tmux.conf` (tmux 3.2 o superior) | Alt+Shift+N o prefix, luego R |
+| `zellij` | `~/.config/zellij/config.kdl` | Alt+Shift+N |
+| `zsh` | `~/.zshrc` (`emacs` y `viins`) | Alt+Shift+N o Ctrl+X, luego R |
+| `bash` | `~/.bashrc` (`emacs` y `vi-insert`) | Alt+Shift+N o Ctrl+X, luego R |
+| `fish` | `~/.config/fish/config.fish` (Fish 3.x y 4.x, `default` y `insert`) | Alt+Shift+N o Ctrl+X, luego R |
+| `pwsh` (`powershell`) | `$PROFILE` (PSReadLine; conserva `Ctrl+X` Cortar) | Alt+Shift+N |
+| `nushell` (`nu`) | `~/.config/nushell/config.nu` | Alt+Shift+N o Ctrl+O |
+| `elvish` | `~/.config/elvish/rc.elv` | Alt+Shift+N o Ctrl+O |
+| `xonsh` | `~/.xonshrc` | Alt+Shift+N o Ctrl+X, luego R |
+| `clink` (`cmd`) | Carpeta de scripts de Clink (`clink info`) | Alt+Shift+N o Ctrl+X, luego R |
 
 Ejemplo: `sessiontower integrate zsh >> ~/.zshrc`.
 
-Las terminales de escritorio (WezTerm, kitty, Windows Terminal) suelen no heredar el PATH de la shell, así que sus fragmentos incrustan la ruta absoluta al ejecutar `integrate`. Los paneles emergentes (tmux, Zellij) y widgets pasan `--after-exit close` para cerrarse al terminar el agente; las pestañas mantienen la shell abierta salvo que fijes `launch.after_exit = "close"`. Windows Terminal abre la pestaña en la carpeta inicial del perfil porque las acciones de teclado no ven el directorio activo.
+Las terminales de escritorio (WezTerm, ejemplo IPC de Ghostty, kitty, Alacritty, Windows Terminal) suelen no heredar el PATH de la shell, así que sus fragmentos incrustan la ruta absoluta al ejecutar `integrate`. Ghostty, Rio y foot envían `Alt+Shift+N` (`\x1bN`) para que el widget de shell activo herede el directorio actual; en Ghostty también se incluyen ejemplos de AppleScript (macOS 1.3+) y `ghostty +new-window -e` (Linux) para abrir nuevas pestañas o ventanas incluso con un agente activo. Los paneles emergentes (tmux, Zellij) y widgets pasan `--after-exit close` para cerrarse al terminar el agente; las pestañas mantienen la shell abierta salvo que fijes `launch.after_exit = "close"`. Windows Terminal abre la pestaña en la carpeta inicial del perfil porque las acciones de teclado no ven el directorio activo.
 
 ## Habilidad opcional para agentes
 

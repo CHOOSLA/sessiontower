@@ -43,7 +43,7 @@ AI 코딩 대화 기록은 Claude Code, Codex, Antigravity마다 서로 다른 �
 - **제목, 폴더, 내 메시지 즉시 검색.** 목록에서 바로 입력해 제목, 폴더명, 에이전트명을 퍼지 매칭하거나 직접 작성한 메시지 내용을 찾습니다. `dir:<텍스트>`, `agent:<접두사>` 필터도 지원합니다.
 - **최신순 마크다운 대화 미리보기.** 가장 최근 메시지부터 열리며 제목, 체크리스트, 열이 정렬된 표, 코드 블록을 깔끔하게 표시합니다. 미리보기 위에 마우스를 올리고 휠을 굴리거나 `Ctrl+R`을 눌러 키보드로 스크롤할 수 있습니다.
 - **폴더 이동 후에도 안전한 이어 열기 (`Enter`).** Claude Code 프로젝트 폴더 이름이 바뀌었거나 옮겨졌을 때 대상 경로가 비어 있으면 바이트 단위로 동일한 사본을 두고(또는 이전 접두사 사본을 확장하고), 서로 갈라진 기록은 덮어쓰기를 거부합니다.
-- **터미널/셸 단축키 한 번으로 실행.** `sessiontower integrate <target>`으로 WezTerm, tmux, Zellij, kitty, Windows Terminal, zsh, bash, fish, PowerShell 설정 스니펫을 출력합니다.
+- **터미널/셸 단축키 한 번으로 실행.** `sessiontower integrate <target>`으로 WezTerm, Ghostty, kitty, Alacritty, Rio, foot, Windows Terminal, tmux, Zellij, zsh, bash, fish, PowerShell, Nushell, Elvish, xonsh, Clink 설정 스니펫을 출력합니다.
 - **5개 언어 실시간 전환 (`Ctrl+L`).** 영어, 한국어, 일본어, 중국어 간체, 스페인어를 TUI, CLI 도움말, 릴레이 시작 메시지에 모두 지원합니다. `config.toml`을 건드리지 않고 실행 중에 바로 바꿀 수 있습니다.
 
 ## 설치
@@ -147,19 +147,27 @@ sessiontower new codex                     # 현재 폴더에서 새 세션 시�
 
 | 대상 | 붙여 넣을 위치 | 기본 키 |
 |------|----------------|---------|
-| `wezterm` | `wezterm.lua` (`config` 생성 이후) | Leader, 그다음 Shift+N |
-| `tmux` | `~/.tmux.conf` (tmux 3.2 이상) | prefix, 그다음 R |
-| `zellij` | `~/.config/zellij/config.kdl` | Alt+R |
-| `kitty` | `~/.config/kitty/kitty.conf` | Ctrl+Shift+R |
-| `wt` | Windows Terminal `settings.json` (`actions`에 병합) | Ctrl+Shift+R |
-| `zsh` | `~/.zshrc` | Ctrl+X, 그다음 R |
-| `bash` | `~/.bashrc` | Ctrl+X, 그다음 R |
-| `fish` | `~/.config/fish/config.fish` | Ctrl+X, 그다음 R |
-| `pwsh` | `$PROFILE` | Ctrl+X, 그다음 R |
+| `wezterm` | `wezterm.lua` (`config` 생성 이후, 한글/CJK IME 대응 `phys:N`) | Alt+Shift+N (Windows/Linux) / Cmd+Shift+N (macOS) |
+| `ghostty` | `~/.config/ghostty/config` (셸 위젯에 `\x1bN` 전송, Linux `+new-window -e` 및 macOS 1.3+ AppleScript 예시 주석 포함) | Alt+Shift+N / Cmd+Shift+N |
+| `kitty` | `~/.config/kitty/kitty.conf` | Alt+Shift+N (Linux) / Cmd+Shift+N (macOS) |
+| `alacritty` | `~/.config/alacritty/alacritty.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `rio` | `~/.config/rio/config.toml` (활성 셸 위젯에 `\x1bN` 전송) | Alt+Shift+N / Cmd+Shift+N |
+| `foot` | `~/.config/foot/foot.ini` (활성 셸 위젯에 `\x1bN` 전송) | Alt+Shift+N |
+| `wt` (`windows-terminal`) | Windows Terminal `settings.json` (`actions`와 `keybindings`) | Alt+Shift+N |
+| `tmux` | `~/.tmux.conf` (tmux 3.2 이상) | Alt+Shift+N 또는 prefix, 그다음 R |
+| `zellij` | `~/.config/zellij/config.kdl` | Alt+Shift+N |
+| `zsh` | `~/.zshrc` (`emacs`, `viins`) | Alt+Shift+N 또는 Ctrl+X, 그다음 R |
+| `bash` | `~/.bashrc` (`emacs`, `vi-insert`) | Alt+Shift+N 또는 Ctrl+X, 그다음 R |
+| `fish` | `~/.config/fish/config.fish` (Fish 3.x/4.x, `default`, `insert`) | Alt+Shift+N 또는 Ctrl+X, 그다음 R |
+| `pwsh` (`powershell`) | `$PROFILE` (PSReadLine, `Ctrl+X` 잘라내기 보존) | Alt+Shift+N |
+| `nushell` (`nu`) | `~/.config/nushell/config.nu` | Alt+Shift+N 또는 Ctrl+O |
+| `elvish` | `~/.config/elvish/rc.elv` | Alt+Shift+N 또는 Ctrl+O |
+| `xonsh` | `~/.xonshrc` | Alt+Shift+N 또는 Ctrl+X, 그다음 R |
+| `clink` (`cmd`) | Clink 스크립트 폴더 (`clink info`로 확인) | Alt+Shift+N 또는 Ctrl+X, 그다음 R |
 
 예: `sessiontower integrate zsh >> ~/.zshrc`
 
-데스크톱 터미널(WezTerm, kitty, Windows Terminal)은 셸의 PATH를 보지 못하는 경우가 많아 실행 시점의 절대 경로를 스니펫에 넣습니다. 팝업(tmux, Zellij)과 셸 위젯은 `--after-exit close`를 전달해 에이전트 종료 시 닫히며, 탭은 `launch.after_exit = "close"`로 바꾸지 않는 한 셸을 열어 둡니다. Windows Terminal 키 액션은 현재 셸의 작업 폴더를 읽지 못하므로 프로필 시작 폴더에서 탭을 엽니다.
+데스크톱 터미널(WezTerm, Ghostty IPC 예시, kitty, Alacritty, Windows Terminal)은 셸의 PATH를 보지 못하는 경우가 많아 실행 시점의 절대 경로를 스니펫에 넣습니다. Ghostty, Rio, foot은 `Alt+Shift+N` (`\x1bN`)을 보내 현재 셸 위젯이 작업 폴더를 그대로 이어받으며, Ghostty는 에이전트 실행 중에도 새 탭/창을 열 수 있도록 macOS 1.3+ AppleScript와 Linux `ghostty +new-window -e` 예시를 주석에 포함합니다. 팝업(tmux, Zellij)과 셸 위젯은 `--after-exit close`를 전달해 에이전트 종료 시 닫히며, 탭은 `launch.after_exit = "close"`로 바꾸지 않는 한 셸을 열어 둡니다. Windows Terminal 키 액션은 현재 셸의 작업 폴더를 읽지 못하므로 프로필 시작 폴더에서 탭을 엽니다.
 
 ## 선택 스킬
 

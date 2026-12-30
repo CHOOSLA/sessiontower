@@ -1,5 +1,5 @@
-# sessiontower for bash 4+: Ctrl+X, then R opens the session list from the prompt; you come back
-# to the same prompt when the agent or the list exits. Add to ~/.bashrc.
+# sessiontower for bash 4+: Alt+Shift+N (or Ctrl+X, then R on macOS) opens the session list from
+# the prompt; you come back to the same prompt when the agent or the list exits. Add to ~/.bashrc.
 sessiontower_widget() {
   # The terminal itself, not the /dev/tty alias, when stdin already is one (macOS kqueue
   # cannot wait on the alias).
@@ -9,5 +9,9 @@ sessiontower_widget() {
     sessiontower --after-exit close </dev/tty
   fi
 }
-bind -x '"\C-xr": sessiontower_widget'
-bind -x '"\C-xR": sessiontower_widget'
+bind -m emacs -x '"\eN": sessiontower_widget'
+bind -m vi-insert -x '"\eN": sessiontower_widget'
+bind -m emacs -x '"\C-xr": sessiontower_widget'
+bind -m emacs -x '"\C-xR": sessiontower_widget'
+bind -m vi-insert -x '"\C-xr": sessiontower_widget'
+bind -m vi-insert -x '"\C-xR": sessiontower_widget'

@@ -1,9 +1,9 @@
-// sessiontower for Zellij: Alt+R opens the session list in a floating pane in the pane's folder.
-// Merge into the `keybinds` block of ~/.config/zellij/config.kdl. The pane closes when the
-// agent or the list exits.
+// sessiontower for Zellij: Alt+Shift+N opens the session list in a floating pane in the pane's
+// folder. Merge into the `keybinds` block of ~/.config/zellij/config.kdl. The pane closes when
+// the agent or the list exits.
 keybinds {
     shared_except "locked" {
-        bind "Alt r" {
+        bind "Alt N" {
             Run "sessiontower" "--after-exit" "close" {
                 floating true
                 close_on_exit true

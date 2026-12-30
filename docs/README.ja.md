@@ -43,7 +43,7 @@ AI コーディングの会話ログは Claude Code、Codex、Antigravity ごと
 - **タイトル、フォルダ、自分の発言を高速検索。** 一覧でそのまま入力するだけでタイトル、フォルダ名、エージェント名をあいまい検索でき、過去のユーザー発言からも横断検索できます。`dir:<文字列>` や `agent:<接頭辞>` で絞り込めます。
 - **最新メッセージ優先の Markdown プレビュー。** 最新のターンを起点に見出し、チェックリスト、罫線揃えのテーブル、コードブロックを描画します。プレビュー上でマウスホイールを回すか、`Ctrl+R` でキーボードスクロールできます。
 - **フォルダ移動後も安全に再開 (`Enter`).** Claude Code のプロジェクトフォルダが移動またはリネームされていた場合、配置先が空のときだけバイト一致コピーを作成し(古い前方一致コピーは拡張)、分岐した履歴の上書きは拒否します。
-- **ターミナルやシェルのショートカット1発で起動。** `sessiontower integrate <target>` で WezTerm、tmux、Zellij、kitty、Windows Terminal、zsh、bash、fish、PowerShell 用の設定スニペットを出力します。
+- **ターミナルやシェルのショートカット1発で起動。** `sessiontower integrate <target>` で WezTerm、Ghostty、kitty、Alacritty、Rio、foot、Windows Terminal、tmux、Zellij、zsh、bash、fish、PowerShell、Nushell、Elvish、xonsh、Clink 用の設定スニペットを出力します。
 - **5言語をライブ切り替え (`Ctrl+L`).** 英語、韓国語、日本語、簡体字中国語、スペイン語を TUI、CLI ヘルプ、引き継ぎメッセージまで同梱しています。`config.toml` を書き換えずに実行中いつでも切り替えられます。
 
 ## インストール
@@ -147,19 +147,27 @@ sessiontower new codex                     # カレントフォルダで新規�
 
 | 対象 | 追加先 | 既定キー |
 |------|--------|----------|
-| `wezterm` | `wezterm.lua` (`config` 生成後) | Leader → Shift+N |
-| `tmux` | `~/.tmux.conf` (tmux 3.2 以上) | prefix → R |
-| `zellij` | `~/.config/zellij/config.kdl` | Alt+R |
-| `kitty` | `~/.config/kitty/kitty.conf` | Ctrl+Shift+R |
-| `wt` | Windows Terminal `settings.json` (`actions` に追加) | Ctrl+Shift+R |
-| `zsh` | `~/.zshrc` | Ctrl+X → R |
-| `bash` | `~/.bashrc` | Ctrl+X → R |
-| `fish` | `~/.config/fish/config.fish` | Ctrl+X → R |
-| `pwsh` | `$PROFILE` | Ctrl+X → R |
+| `wezterm` | `wezterm.lua` (`config` 生成後、IME 対応 `phys:N`) | Alt+Shift+N (Windows/Linux) / Cmd+Shift+N (macOS) |
+| `ghostty` | `~/.config/ghostty/config` (シェルウィジェットへ `\x1bN` 送信、Linux `+new-window -e` と macOS 1.3+ AppleScript 例付き) | Alt+Shift+N / Cmd+Shift+N |
+| `kitty` | `~/.config/kitty/kitty.conf` | Alt+Shift+N (Linux) / Cmd+Shift+N (macOS) |
+| `alacritty` | `~/.config/alacritty/alacritty.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `rio` | `~/.config/rio/config.toml` (シェルウィジェットへ `\x1bN` 送信) | Alt+Shift+N / Cmd+Shift+N |
+| `foot` | `~/.config/foot/foot.ini` (シェルウィジェットへ `\x1bN` 送信) | Alt+Shift+N |
+| `wt` (`windows-terminal`) | Windows Terminal `settings.json` (`actions` と `keybindings`) | Alt+Shift+N |
+| `tmux` | `~/.tmux.conf` (tmux 3.2 以上) | Alt+Shift+N または prefix → R |
+| `zellij` | `~/.config/zellij/config.kdl` | Alt+Shift+N |
+| `zsh` | `~/.zshrc` (`emacs`, `viins`) | Alt+Shift+N または Ctrl+X → R |
+| `bash` | `~/.bashrc` (`emacs`, `vi-insert`) | Alt+Shift+N または Ctrl+X → R |
+| `fish` | `~/.config/fish/config.fish` (Fish 3.x/4.x、`default`, `insert`) | Alt+Shift+N または Ctrl+X → R |
+| `pwsh` (`powershell`) | `$PROFILE` (PSReadLine、`Ctrl+X` 切り取りを維持) | Alt+Shift+N |
+| `nushell` (`nu`) | `~/.config/nushell/config.nu` | Alt+Shift+N または Ctrl+O |
+| `elvish` | `~/.config/elvish/rc.elv` | Alt+Shift+N または Ctrl+O |
+| `xonsh` | `~/.xonshrc` | Alt+Shift+N または Ctrl+X → R |
+| `clink` (`cmd`) | Clink スクリプトフォルダ (`clink info` で確認) | Alt+Shift+N または Ctrl+X → R |
 
 例: `sessiontower integrate zsh >> ~/.zshrc`
 
-デスクトップターミナル (WezTerm, kitty, Windows Terminal) はシェルの PATH を引き継がない場合があるため、実行時の絶対パスを埋め込みます。ポップアップ (tmux, Zellij) とシェルウィジェットは `--after-exit close` を渡し、終了時に自動で閉じます。タブは `launch.after_exit = "close"` を設定しない限りシェルを開いたまま残します。Windows Terminal のキーアクションはアクティブシェルの作業フォルダを参照できないため、プロファイルの開始フォルダで開きます。
+デスクトップターミナル (WezTerm, Ghostty IPC 例, kitty, Alacritty, Windows Terminal) はシェルの PATH を引き継がない場合があるため、実行時の絶対パスを埋め込みます。Ghostty、Rio、foot は `Alt+Shift+N` (`\x1bN`) を送信して現在のシェルウィジェットに作業フォルダを引き継ぎます。Ghostty ではエージェント実行中でも新しいタブ/ウィンドウを開けるよう、macOS 1.3+ AppleScript と Linux `ghostty +new-window -e` の例もコメントに含めています。ポップアップ (tmux, Zellij) とシェルウィジェットは `--after-exit close` を渡し、終了時に自動で閉じます。タブは `launch.after_exit = "close"` を設定しない限りシェルを開いたまま残します。Windows Terminal のキーアクションはアクティブシェルの作業フォルダを参照できないため、プロファイルの開始フォルダで開きます。
 
 ## 連携スキル (任意)
 

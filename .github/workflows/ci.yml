@@ -77,7 +77,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          sudo apt-get update && sudo apt-get install -y musl-tools
+          sudo apt-get update && sudo apt-get install -y musl-tools zsh fish tmux lua5.4
           echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
       - run: cargo test --workspace --target ${{ matrix.target }} --no-fail-fast
       - run: cargo xtask ftl-check

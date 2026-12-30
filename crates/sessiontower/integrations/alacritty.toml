@@ -1,0 +1,13 @@
+# sessiontower for Alacritty: Alt+Shift+N (Windows/Linux) or Cmd+Shift+N (macOS) opens the
+# session list in a new Alacritty window. Merge into ~/.config/alacritty/alacritty.toml.
+# Alacritty started from the desktop may not see your shell's PATH, so the binary is called by
+# its full path.
+[[keyboard.bindings]]
+key = "N"
+mods = "Alt|Shift"
+command = { program = "alacritty", args = ["-e", {{SESSIONTOWER}}] }
+
+[[keyboard.bindings]]
+key = "N"
+mods = "Super|Shift"
+command = { program = "alacritty", args = ["-e", {{SESSIONTOWER}}] }

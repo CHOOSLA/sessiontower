@@ -43,7 +43,7 @@ Claude Code、Codex 与 Antigravity 的对话记录各自散落在不同的本�
 - **即时搜索标题、目录与历史提问。** 在列表中直接输入即可模糊匹配标题、目录名与代理名，或跨消息匹配你写过的关键词；同时支持 `dir:<文本>` 与 `agent:<前缀>` 过滤。
 - **最新优先的 Markdown 预览。** 打开即定位到最新一轮对话，支持标题、复选框、对齐表格和代码围栏。将鼠标悬停在预览区即可用滚轮滚动，也可按 `Ctrl+R` 用键盘浏览。
 - **目录移动后也能安全恢复 (`Enter`).** 当 Claude Code 项目目录被移动或重命名时，仅在目标位置为空时放置字节完全一致的副本(或扩展旧的前缀副本)，并拒绝覆盖已分叉的历史。
-- **终端与 Shell 快捷键一键呼出。** `sessiontower integrate <target>` 会为 WezTerm、tmux、Zellij、kitty、Windows Terminal、zsh、bash、fish 与 PowerShell 输出可直接粘贴的配置片段。
+- **终端与 Shell 快捷键一键呼出。** `sessiontower integrate <target>` 会为 WezTerm、Ghostty、kitty、Alacritty、Rio、foot、Windows Terminal、tmux、Zellij、zsh、bash、fish、PowerShell、Nushell、Elvish、xonsh 与 Clink 输出可直接粘贴的配置片段。
 - **内置 5 种语言并支持实时切换 (`Ctrl+L`).** 完整覆盖英语、韩语、日语、简体中文和西班牙语(TUI、CLI 帮助与交接开场消息)，无需改动 `config.toml` 即可即时切换。
 
 ## 安装
@@ -147,19 +147,27 @@ sessiontower new codex                     # 在当前目录启动新会话
 
 | 目标 | 写入位置 | 默认快捷键 |
 |------|----------|------------|
-| `wezterm` | `wezterm.lua` (创建 `config` 之后) | Leader 后 Shift+N |
-| `tmux` | `~/.tmux.conf` (tmux 3.2+) | prefix 后 R |
-| `zellij` | `~/.config/zellij/config.kdl` | Alt+R |
-| `kitty` | `~/.config/kitty/kitty.conf` | Ctrl+Shift+R |
-| `wt` | Windows Terminal `settings.json` (并入 `actions`) | Ctrl+Shift+R |
-| `zsh` | `~/.zshrc` | Ctrl+X 后 R |
-| `bash` | `~/.bashrc` | Ctrl+X 后 R |
-| `fish` | `~/.config/fish/config.fish` | Ctrl+X 后 R |
-| `pwsh` | `$PROFILE` | Ctrl+X 后 R |
+| `wezterm` | `wezterm.lua` (创建 `config` 之后，`phys:N` 兼容输入法) | Alt+Shift+N (Windows/Linux) / Cmd+Shift+N (macOS) |
+| `ghostty` | `~/.config/ghostty/config` (向当前 Shell 插件发送 `\x1bN`，注释含 Linux `+new-window -e` 与 macOS 1.3+ AppleScript 示例) | Alt+Shift+N / Cmd+Shift+N |
+| `kitty` | `~/.config/kitty/kitty.conf` | Alt+Shift+N (Linux) / Cmd+Shift+N (macOS) |
+| `alacritty` | `~/.config/alacritty/alacritty.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `rio` | `~/.config/rio/config.toml` (向当前 Shell 插件发送 `\x1bN`) | Alt+Shift+N / Cmd+Shift+N |
+| `foot` | `~/.config/foot/foot.ini` (向当前 Shell 插件发送 `\x1bN`) | Alt+Shift+N |
+| `wt` (`windows-terminal`) | Windows Terminal `settings.json` (`actions` 与 `keybindings`) | Alt+Shift+N |
+| `tmux` | `~/.tmux.conf` (tmux 3.2+) | Alt+Shift+N 或 prefix 后 R |
+| `zellij` | `~/.config/zellij/config.kdl` | Alt+Shift+N |
+| `zsh` | `~/.zshrc` (`emacs` 与 `viins`) | Alt+Shift+N 或 Ctrl+X 后 R |
+| `bash` | `~/.bashrc` (`emacs` 与 `vi-insert`) | Alt+Shift+N 或 Ctrl+X 后 R |
+| `fish` | `~/.config/fish/config.fish` (Fish 3.x/4.x，`default` 与 `insert`) | Alt+Shift+N 或 Ctrl+X 后 R |
+| `pwsh` (`powershell`) | `$PROFILE` (PSReadLine，保留 `Ctrl+X` 剪切) | Alt+Shift+N |
+| `nushell` (`nu`) | `~/.config/nushell/config.nu` | Alt+Shift+N 或 Ctrl+O |
+| `elvish` | `~/.config/elvish/rc.elv` | Alt+Shift+N 或 Ctrl+O |
+| `xonsh` | `~/.xonshrc` | Alt+Shift+N 或 Ctrl+X 后 R |
+| `clink` (`cmd`) | Clink 脚本目录 (`clink info` 查看) | Alt+Shift+N 或 Ctrl+X 后 R |
 
 例如: `sessiontower integrate zsh >> ~/.zshrc`。
 
-桌面终端(WezTerm、kitty、Windows Terminal)通常无法读取 Shell 设置的 PATH，因此片段会嵌入生成时的绝对路径。弹窗(tmux、Zellij)与 Shell 插件会传入 `--after-exit close`，代理退出后自动关闭；标签页默认保留 Shell(除非设置 `launch.after_exit = "close"`)。Windows Terminal 按键动作无法获取当前 Shell 目录，会在配置文件的起始目录打开新标签。
+桌面终端(WezTerm、Ghostty IPC 示例、kitty、Alacritty、Windows Terminal)通常无法读取 Shell 设置的 PATH，因此片段会嵌入生成时的绝对路径。Ghostty、Rio 与 foot 会发送 `Alt+Shift+N` (`\x1bN`)，使当前 Shell 插件直接继承所在目录；Ghostty 片段注释同时提供了 macOS 1.3+ AppleScript 与 Linux `ghostty +new-window -e` 命令，便于在代理运行时直接新开标签页或窗口。弹窗(tmux、Zellij)与 Shell 插件会传入 `--after-exit close`，代理退出后自动关闭；标签页默认保留 Shell(除非设置 `launch.after_exit = "close"`)。Windows Terminal 按键动作无法获取当前 Shell 目录，会在配置文件的起始目录打开新标签。
 
 ## 可选配套技能
 

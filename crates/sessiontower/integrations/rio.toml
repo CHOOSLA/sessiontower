@@ -1,0 +1,8 @@
+# sessiontower for Rio: Alt+Shift+N (Windows/Linux) or Cmd+Shift+N (macOS) sends Alt+Shift+N
+# (\u001bN) to the active shell widget (add the matching shell snippet from `sessiontower integrate <shell>`).
+# Merge into ~/.config/rio/config.toml.
+[bindings]
+keys = [
+  { key = "n", with = "alt | shift", esc = "\u001bN" },
+  { key = "n", with = "super | shift", esc = "\u001bN" }
+]

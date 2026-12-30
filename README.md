@@ -43,7 +43,7 @@ AI coding conversations end up scattered across separate folders for Claude Code
 - **Search titles, folders and your past prompts instantly.** Type directly in the list to fuzzy-match titles, folder names and agent names, or match words across the messages you wrote. Narrow further with `dir:<text>` and `agent:<prefix>`.
 - **Read rendered Markdown transcripts, latest message first.** Conversations open anchored to the newest turn with headings, checklists, aligned box-grid tables and properly fenced code blocks. Hover the preview and scroll with the mouse wheel, or press `Ctrl+R` to scroll with the keyboard.
 - **Resume safely even after moving folders (`Enter`).** If a Claude Code project folder was moved or renamed, sessiontower writes a byte-identical copy only when the target path is empty (or extends an older prefix copy), and refuses to overwrite diverged histories.
-- **Launch from one shortcut in your terminal or shell.** `sessiontower integrate <target>` prints a ready-to-paste snippet for WezTerm, tmux, Zellij, kitty, Windows Terminal, zsh, bash, fish or PowerShell.
+- **Launch from one shortcut in your terminal or shell.** `sessiontower integrate <target>` prints a ready-to-paste snippet for WezTerm, Ghostty, kitty, Alacritty, Rio, foot, Windows Terminal, tmux, Zellij, zsh, bash, fish, PowerShell, Nushell, Elvish, xonsh or Clink.
 - **Use it in 5 languages (`Ctrl+L`).** Ships with English, Korean, Japanese, Simplified Chinese and Spanish across the TUI, CLI help and relay opening message. Switch languages live during any run without editing `config.toml`.
 
 ## Install
@@ -147,19 +147,27 @@ All six primary actions (`resume`, `relay`, `new_session`, `folder_toggle`, `pre
 
 | Target | Where the snippet goes | Default key |
 |--------|------------------------|-------------|
-| `wezterm` | `wezterm.lua`, after `config` is created | Leader, then Shift+N |
-| `tmux` | `~/.tmux.conf` (tmux 3.2 or later) | prefix, then R |
-| `zellij` | `~/.config/zellij/config.kdl` | Alt+R |
-| `kitty` | `~/.config/kitty/kitty.conf` | Ctrl+Shift+R |
-| `wt` | Windows Terminal `settings.json`, merged into `actions` | Ctrl+Shift+R |
-| `zsh` | `~/.zshrc` | Ctrl+X, then R |
-| `bash` | `~/.bashrc` | Ctrl+X, then R |
-| `fish` | `~/.config/fish/config.fish` | Ctrl+X, then R |
-| `pwsh` | `$PROFILE` | Ctrl+X, then R |
+| `wezterm` | `wezterm.lua`, after `config` is created (uses `phys:N` for IME safety) | Alt+Shift+N (Windows/Linux) / Cmd+Shift+N (macOS) |
+| `ghostty` | `~/.config/ghostty/config` (sends `\x1bN` to shell widget; comments include Linux `+new-window -e` and macOS 1.3+ AppleScript) | Alt+Shift+N / Cmd+Shift+N |
+| `kitty` | `~/.config/kitty/kitty.conf` | Alt+Shift+N (Linux) / Cmd+Shift+N (macOS) |
+| `alacritty` | `~/.config/alacritty/alacritty.toml` | Alt+Shift+N / Cmd+Shift+N |
+| `rio` | `~/.config/rio/config.toml` (sends `\x1bN` to active shell widget) | Alt+Shift+N / Cmd+Shift+N |
+| `foot` | `~/.config/foot/foot.ini` (sends `\x1bN` to active shell widget) | Alt+Shift+N |
+| `wt` (`windows-terminal`) | Windows Terminal `settings.json` (`actions` + `keybindings`) | Alt+Shift+N |
+| `tmux` | `~/.tmux.conf` (tmux 3.2 or later) | Alt+Shift+N or prefix, then R |
+| `zellij` | `~/.config/zellij/config.kdl` | Alt+Shift+N |
+| `zsh` | `~/.zshrc` (`emacs` and `viins`) | Alt+Shift+N or Ctrl+X, then R |
+| `bash` | `~/.bashrc` (`emacs` and `vi-insert`) | Alt+Shift+N or Ctrl+X, then R |
+| `fish` | `~/.config/fish/config.fish` (Fish 3.x and 4.x, `default` and `insert`) | Alt+Shift+N or Ctrl+X, then R |
+| `pwsh` (`powershell`) | `$PROFILE` (PSReadLine; keeps `Ctrl+X` Cut intact) | Alt+Shift+N |
+| `nushell` (`nu`) | `~/.config/nushell/config.nu` | Alt+Shift+N or Ctrl+O |
+| `elvish` | `~/.config/elvish/rc.elv` | Alt+Shift+N or Ctrl+O |
+| `xonsh` | `~/.xonshrc` | Alt+Shift+N or Ctrl+X, then R |
+| `clink` (`cmd`) | Clink scripts directory (`clink info`) | Alt+Shift+N or Ctrl+X, then R |
 
 For example: `sessiontower integrate zsh >> ~/.zshrc`.
 
-Desktop terminals (WezTerm, kitty, Windows Terminal) often do not see the PATH set by your shell, so their snippets embed the absolute path to `sessiontower` at the time you ran `integrate`. Popups (tmux, Zellij) and shell widgets pass `--after-exit close` so they close when the agent finishes; tabs keep a shell open unless you set `launch.after_exit = "close"`. Windows Terminal opens the new tab in the profile's starting folder because key actions cannot read the active shell's working directory.
+Desktop terminals (WezTerm, Ghostty IPC example, kitty, Alacritty, Windows Terminal) often do not see the PATH set by your shell, so their snippets embed the absolute path to `sessiontower` at the time you ran `integrate`. Ghostty, Rio and foot send `Alt+Shift+N` (`\x1bN`) so the active shell widget inherits the current prompt folder; for Ghostty you can also use the included macOS 1.3+ AppleScript or Linux `ghostty +new-window -e` command to open a new tab or window even while an agent is running. Popups (tmux, Zellij) and shell widgets pass `--after-exit close` so they close when the agent finishes; tabs keep a shell open unless you set `launch.after_exit = "close"`. Windows Terminal opens the new tab in the profile's starting folder because key actions cannot read the active shell's working directory.
 
 ## Companion agent skill
 

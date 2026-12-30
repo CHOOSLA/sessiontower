@@ -15,14 +15,22 @@ const PLACEHOLDER: &str = "{{SESSIONTOWER}}";
 pub fn template(target: IntegrateTarget) -> &'static str {
     match target {
         IntegrateTarget::Wezterm => include_str!("../../integrations/wezterm.lua"),
+        IntegrateTarget::Ghostty => include_str!("../../integrations/ghostty.conf"),
+        IntegrateTarget::Kitty => include_str!("../../integrations/kitty.conf"),
+        IntegrateTarget::Alacritty => include_str!("../../integrations/alacritty.toml"),
+        IntegrateTarget::Rio => include_str!("../../integrations/rio.toml"),
+        IntegrateTarget::Foot => include_str!("../../integrations/foot.ini"),
+        IntegrateTarget::Wt => include_str!("../../integrations/wt.json"),
         IntegrateTarget::Tmux => include_str!("../../integrations/tmux.conf"),
         IntegrateTarget::Zellij => include_str!("../../integrations/zellij.kdl"),
-        IntegrateTarget::Kitty => include_str!("../../integrations/kitty.conf"),
-        IntegrateTarget::Wt => include_str!("../../integrations/wt.json"),
         IntegrateTarget::Zsh => include_str!("../../integrations/zsh.zsh"),
         IntegrateTarget::Bash => include_str!("../../integrations/bash.sh"),
         IntegrateTarget::Fish => include_str!("../../integrations/fish.fish"),
         IntegrateTarget::Pwsh => include_str!("../../integrations/pwsh.ps1"),
+        IntegrateTarget::Nushell => include_str!("../../integrations/nushell.nu"),
+        IntegrateTarget::Elvish => include_str!("../../integrations/elvish.elv"),
+        IntegrateTarget::Xonsh => include_str!("../../integrations/xonsh.xsh"),
+        IntegrateTarget::Clink => include_str!("../../integrations/clink.lua"),
     }
 }
 
@@ -40,8 +48,13 @@ pub fn snippet(target: IntegrateTarget, exe: &Path) -> String {
     };
     let filled = match target {
         IntegrateTarget::Wezterm => lua_string(&path),
-        // kitty splits `launch` arguments like a POSIX shell.
-        IntegrateTarget::Kitty => quote(&path, Os::Linux),
+        // Ghostty, kitty, Rio and foot split command arguments like a POSIX shell.
+        IntegrateTarget::Ghostty
+        | IntegrateTarget::Kitty
+        | IntegrateTarget::Rio
+        | IntegrateTarget::Foot => quote(&path, Os::Linux),
+        // TOML basic strings match JSON double-quoted strings for file paths.
+        IntegrateTarget::Alacritty => serde_json::to_string(&path).expect("a string serialises"),
         IntegrateTarget::Wt => {
             // Windows Terminal reads `commandline` like a command line: quote a path with spaces.
             let line = if path.contains(' ') {

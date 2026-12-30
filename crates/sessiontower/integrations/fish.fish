@@ -1,5 +1,5 @@
-# sessiontower for fish: Ctrl+X, then R opens the session list from the prompt; you come back to
-# the same prompt when the agent or the list exits. Add to ~/.config/fish/config.fish.
+# sessiontower for fish: Alt+Shift+N (or Ctrl+X, then R on macOS) opens the session list from the
+# prompt; you come back to the same prompt when the agent or the list exits. Add to ~/.config/fish/config.fish.
 function sessiontower_widget
     # The terminal itself, not the /dev/tty alias, when stdin already is one (macOS kqueue
     # cannot wait on the alias).
@@ -10,5 +10,19 @@ function sessiontower_widget
     end
     commandline -f repaint
 end
-bind \cxr sessiontower_widget
-bind \cxR sessiontower_widget
+set -l _st_major (string split '.' -- $version)[1]
+if test "$_st_major" -ge 4
+    bind -M default alt-shift-n sessiontower_widget
+    bind -M insert alt-shift-n sessiontower_widget
+    bind -M default ctrl-x,r sessiontower_widget
+    bind -M default ctrl-x,shift-r sessiontower_widget
+    bind -M insert ctrl-x,r sessiontower_widget
+    bind -M insert ctrl-x,shift-r sessiontower_widget
+else
+    bind -M default \eN sessiontower_widget
+    bind -M insert \eN sessiontower_widget
+    bind -M default \cxr sessiontower_widget
+    bind -M default \cxR sessiontower_widget
+    bind -M insert \cxr sessiontower_widget
+    bind -M insert \cxR sessiontower_widget
+end

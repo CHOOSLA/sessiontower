@@ -162,17 +162,29 @@ pub enum Command {
     },
 }
 
-#[derive(ValueEnum, Debug, Clone, Copy)]
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntegrateTarget {
     Wezterm,
+    Ghostty,
+    Kitty,
+    Alacritty,
+    Rio,
+    Foot,
+    #[value(alias = "windows-terminal")]
+    Wt,
     Tmux,
     Zellij,
-    Kitty,
-    Wt,
     Zsh,
     Bash,
     Fish,
+    #[value(alias = "powershell")]
     Pwsh,
+    #[value(alias = "nu")]
+    Nushell,
+    Elvish,
+    Xonsh,
+    #[value(alias = "cmd")]
+    Clink,
 }
 
 #[derive(Subcommand, Debug)]

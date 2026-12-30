@@ -1,9 +1,18 @@
 {
   "actions": [
     {
-      "command": { "action": "newTab", "commandline": {{SESSIONTOWER}} },
-      "keys": "ctrl+shift+r",
-      "name": "sessiontower"
+      "id": "User.sessiontower",
+      "name": "sessiontower",
+      "command": {
+        "action": "newTab",
+        "commandline": {{SESSIONTOWER}}
+      }
+    }
+  ],
+  "keybindings": [
+    {
+      "id": "User.sessiontower",
+      "keys": "alt+shift+n"
     }
   ]
 }

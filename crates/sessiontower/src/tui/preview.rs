@@ -733,6 +733,7 @@ impl Preview {
         query_terms: &[String],
         keys: &KeyMap,
         focused: bool,
+        loading: bool,
     ) {
         let Some(view) = self.current.as_mut() else {
             let block = Block::default()
@@ -754,9 +755,14 @@ impl Preview {
                 } else {
                     inner
                 };
+                let empty_key = if loading {
+                    "tui-loading-sessions"
+                } else {
+                    "search-no-match"
+                };
                 frame.render_widget(
                     Paragraph::new(Span::styled(
-                        truncate(&lang.t("search-no-match"), usize::from(body.width)),
+                        truncate(&lang.t(empty_key), usize::from(body.width)),
                         theme.muted_style().add_modifier(Modifier::ITALIC),
                     )),
                     body,

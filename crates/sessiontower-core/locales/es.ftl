@@ -44,6 +44,7 @@ doctor-picker = Último selector | fotograma más lento { $frame } ms
 
 tui-no-agents = No se encontraron agentes ni sesiones. Ejecuta sessiontower doctor para revisar las rutas.
 tui-no-sessions = No hay sesiones para mostrar.
+tui-loading-sessions = Cargando sesiones…
 tui-terminal-required = La lista de sesiones requiere una terminal interactiva. Usa sessiontower list para salida plana.
 tui-error = No se pudo abrir la lista de sesiones. { $detail }
 tui-refresh-failed = La actualización en segundo plano terminó antes de devolver la lista.

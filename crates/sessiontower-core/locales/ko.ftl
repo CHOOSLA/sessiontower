@@ -44,6 +44,7 @@ doctor-picker = 지난 카드 화면 · 가장 느린 그림 프레임 { $frame 
 
 tui-no-agents = 에이전트도 세션도 찾지 못했습니다. sessiontower doctor 로 설정된 위치를 확인하세요.
 tui-no-sessions = 보여 줄 세션이 없습니다.
+tui-loading-sessions = 세션 목록을 불러오는 중…
 tui-terminal-required = 세션 목록은 대화형 터미널에서만 열립니다. 일반 출력은 sessiontower list 를 쓰세요.
 tui-error = 세션 목록을 열지 못했습니다. { $detail }
 tui-refresh-failed = 백그라운드 새로 고침이 세션 목록을 돌려주기 전에 끝났습니다.

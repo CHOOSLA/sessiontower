@@ -537,7 +537,12 @@ fn draw_rows(frame: &mut Frame, app: &mut App<'_>, inner: Rect) -> usize {
         return 0;
     }
     if app.rows.is_empty() {
-        let msg = truncate(&lang.t("tui-no-sessions"), usize::from(inner.width));
+        let key = if app.sessions.is_empty() && app.refreshing() {
+            "tui-loading-sessions"
+        } else {
+            "tui-no-sessions"
+        };
+        let msg = truncate(&lang.t(key), usize::from(inner.width));
         put(
             frame,
             inner,

@@ -44,6 +44,7 @@ doctor-picker = 上次卡片界面 | 最慢动画帧 { $frame } ms
 
 tui-no-agents = 未找到任何代理或会话。请运行 sessiontower doctor 检查配置路径。
 tui-no-sessions = 没有可显示的会话。
+tui-loading-sessions = 正在加载会话列表…
 tui-terminal-required = 会话列表需要交互式终端。普通输出请使用 sessiontower list。
 tui-error = 无法打开会话列表。{ $detail }
 tui-refresh-failed = 后台刷新在返回会话列表前已结束。

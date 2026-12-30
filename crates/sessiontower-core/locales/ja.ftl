@@ -44,6 +44,7 @@ doctor-picker = 前回のカード画面 | 最遅アートフレーム { $frame 
 
 tui-no-agents = エージェントもセッションも見つかりませんでした。sessiontower doctor で設定場所を確認してください。
 tui-no-sessions = 表示するセッションがありません。
+tui-loading-sessions = セッション一覧を読み込み中…
 tui-terminal-required = セッション一覧には対話型ターミナルが必要です。通常出力には sessiontower list を使ってください。
 tui-error = セッション一覧を開けませんでした。{ $detail }
 tui-refresh-failed = バックグラウンド更新がセッション一覧を返す前に終了しました。

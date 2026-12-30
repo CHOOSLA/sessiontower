@@ -44,6 +44,7 @@ doctor-picker = Last picker · slowest art frame { $frame } ms
 
 tui-no-agents = No agents or sessions found. Run sessiontower doctor to check the configured locations.
 tui-no-sessions = No sessions to display.
+tui-loading-sessions = Loading sessions…
 tui-terminal-required = The session list needs an interactive terminal. Use sessiontower list for plain output.
 tui-error = Could not open the session list. { $detail }
 tui-refresh-failed = The background refresh ended before returning the session list.

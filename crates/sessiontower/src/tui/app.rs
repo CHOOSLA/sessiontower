@@ -204,31 +204,36 @@ impl<'a> App<'a> {
     }
 
     pub fn open<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> io::Result<()> {
+        let had_warm = if let Some(warm) = self.warm.take() {
+            let (tx, rx) = mpsc::channel();
+            let agents = self.ctx.agents.clone();
+            let env = self.ctx.env.clone();
+            let cache = self.ctx.paths.cache.clone();
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                let mut index = warm.into_index();
+                let cached = index.sessions_for(&agents);
+                // An index that did not decode has no rows to replace the shown ones with.
+                if !cached.is_empty() {
+                    let _ = tx.send(Update::Texts(cached));
+                }
+                let refresh = refresh_index(&mut index, &agents, &cache);
+                drop(index);
+                let has_agents = !refresh.sessions.is_empty()
+                    || agents.iter().any(|agent| agent_installed(agent, &env));
+                let _ = tx.send(Update::Done(refresh, ms(started.elapsed()), has_agents));
+            });
+            self.pending = Some(rx);
+            true
+        } else {
+            false
+        };
         self.draw(terminal)?;
         self.stats.first_frame_ms = Some(ms(self.started.elapsed()));
         self.last_input = Instant::now();
-        let Some(warm) = self.warm.take() else {
+        if !had_warm {
             return Ok(());
-        };
-        let (tx, rx) = mpsc::channel();
-        let agents = self.ctx.agents.clone();
-        let env = self.ctx.env.clone();
-        let cache = self.ctx.paths.cache.clone();
-        std::thread::spawn(move || {
-            let started = Instant::now();
-            let mut index = warm.into_index();
-            let cached = index.sessions_for(&agents);
-            // An index that did not decode has no rows to replace the shown ones with.
-            if !cached.is_empty() {
-                let _ = tx.send(Update::Texts(cached));
-            }
-            let refresh = refresh_index(&mut index, &agents, &cache);
-            drop(index);
-            let has_agents = !refresh.sessions.is_empty()
-                || agents.iter().any(|agent| agent_installed(agent, &env));
-            let _ = tx.send(Update::Done(refresh, ms(started.elapsed()), has_agents));
-        });
-        self.pending = Some(rx);
+        }
         let (tx, rx) = mpsc::channel();
         let agents = self.ctx.agents.clone();
         let env = self.ctx.env.clone();
@@ -370,6 +375,7 @@ impl<'a> App<'a> {
                     self.focus = Focus::List;
                 }
                 if let Some(pane) = preview_area {
+                    let initial_loading = self.sessions.is_empty() && self.refreshing();
                     let session = self
                         .rows
                         .get(self.selected)
@@ -385,6 +391,7 @@ impl<'a> App<'a> {
                         self.query.terms(),
                         &self.ctx.config.keys,
                         self.focus == Focus::Preview && !modal_open,
+                        initial_loading,
                     );
                     drew_preview = true;
                 }
@@ -2401,5 +2408,99 @@ mod tests {
             .filter(|&y| buf[(right_x, y)].symbol() == "┃")
             .count();
         assert_eq!(thick_cells, 0, "focused preview border must not turn thick");
+    }
+
+    #[test]
+    fn cold_cache_first_frame_shows_loading_until_refresh_finishes() {
+        use ratatui::backend::TestBackend;
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::new(dir.path(), Os::current());
+        let ctx = Context {
+            paths: paths(&env),
+            env,
+            config: Config::default(),
+            agents: Vec::new(),
+            lang: I18n::new("en"),
+        };
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+
+        let screen_text = |t: &Terminal<TestBackend>| -> String {
+            let buf = t.backend().buffer();
+            let area = *buf.area();
+            (area.y..area.bottom())
+                .map(|y| {
+                    (area.x..area.right())
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        // 1) Cold cache open(): background worker starts before the first draw(), so the first
+        // frame immediately shows the refreshing badge and loading copy (never empty-state copy).
+        let mut app = App::new(&ctx, Instant::now());
+        assert!(app.sessions.is_empty());
+        app.open(&mut terminal).unwrap();
+        let first_frame = screen_text(&terminal);
+        assert!(
+            first_frame.contains(&ctx.lang.t("tui-refreshing")),
+            "missing refreshing badge on cold first frame:\n{first_frame}"
+        );
+        assert!(
+            first_frame.contains(&ctx.lang.t("tui-loading-sessions")),
+            "missing loading copy on cold first frame:\n{first_frame}"
+        );
+        assert!(
+            !first_frame.contains(&ctx.lang.t("tui-no-sessions")),
+            "cold first frame must not show no-sessions:\n{first_frame}"
+        );
+        assert!(
+            !first_frame.contains(&ctx.lang.t("search-no-match")),
+            "cold first frame must not show search-no-match:\n{first_frame}"
+        );
+
+        // 2) After background refresh completes with 0 sessions on disk, switch to empty-state copy.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.refreshing() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+            if matches!(app.tick(&mut terminal).unwrap(), Some(Outcome::NoAgents)) {
+                app.pending = None;
+                break;
+            }
+        }
+        assert!(!app.refreshing());
+        app.draw(&mut terminal).unwrap();
+        let after_refresh = screen_text(&terminal);
+        assert!(
+            after_refresh.contains(&ctx.lang.t("tui-no-sessions")),
+            "expected no-sessions after empty refresh:\n{after_refresh}"
+        );
+        assert!(
+            after_refresh.contains(&ctx.lang.t("search-no-match")),
+            "expected search-no-match in preview after empty refresh:\n{after_refresh}"
+        );
+        assert!(
+            !after_refresh.contains(&ctx.lang.t("tui-loading-sessions")),
+            "loading copy must clear after refresh:\n{after_refresh}"
+        );
+
+        // 3) When sessions exist and a search query matches nothing, keep empty-state copy.
+        let path = dir.path().join("one.jsonl");
+        std::fs::write(&path, "").unwrap();
+        let mut s = Session::new(AgentId::Claude, "only-one", path).unwrap();
+        s.set_title("alpha session").unwrap();
+        app.sessions = vec![s];
+        for ch in "zzzz".chars() {
+            app.key(
+                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
+                Instant::now(),
+            );
+        }
+        app.draw(&mut terminal).unwrap();
+        let filtered = screen_text(&terminal);
+        assert!(filtered.contains(&ctx.lang.t("tui-no-sessions")));
+        assert!(filtered.contains(&ctx.lang.t("search-no-match")));
+        assert!(!filtered.contains(&ctx.lang.t("tui-loading-sessions")));
     }
 }

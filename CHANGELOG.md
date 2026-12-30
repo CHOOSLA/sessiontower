@@ -8,6 +8,63 @@ the tagged version into the GitHub release, so each section is written in the sh
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+Expands `sessiontower integrate` to 17 terminals, multiplexers and shells with conflict-free
+unified shortcuts (`Alt+Shift+N` on Windows and Linux, `Cmd+Shift+N` on macOS) verified across
+real Windows, Ubuntu Linux and macOS host binaries, and fixes the cold-cache first-launch empty
+list flash.
+
+### Added
+
+- Eight new `sessiontower integrate` targets (`ghostty`, `alacritty`, `rio`, `foot`, `nushell`,
+  `elvish`, `xonsh`, `clink`) plus four CLI aliases (`windows-terminal`, `powershell`, `nu`,
+  `cmd`), bringing total integration coverage to 17 canonical targets.
+- Universal `\x1bN` keybind bridge for Ghostty, Rio and foot so `Alt+Shift+N` / `Cmd+Shift+N`
+  triggers the active shell widget, alongside Ghostty Linux D-Bus IPC (`ghostty +new-window -e`)
+  and macOS Ghostty 1.3+ AppleScript (`new surface configuration`) snippets.
+- Cross-OS `cargo xtask preflight` and an opt-in `pre-push` hook running format, clippy,
+  workspace tests, FTL checks and packaging validation before pushing.
+- Substantive integration verification tests covering real `wezterm show-keys --lua`,
+  `ghostty +validate-config`, `kitty +runpy`, `foot --check-config`, `tmux list-keys`,
+  `zellij setup --check`, `pwsh` PSReadLine 3-mode collision checks and live interactive PTY
+  E2E runs across `bash`, `zsh`, `fish`, `pwsh`, `nushell` and `elvish`.
+
+### Changed
+
+- Unified integration shortcuts on conflict-free `Alt+Shift+N` (Windows and Linux) and
+  `Cmd+Shift+N` (macOS), removing collisions with WezTerm `ReloadConfiguration`, kitty window
+  resize (`Ctrl+Shift+R`), foot scrollback search (`Ctrl+Shift+R`) and PowerShell Windows-mode
+  `Ctrl+X` Cut.
+- WezTerm integration now binds `phys:N` with `ALT|SHIFT` (Windows and Linux) and `SUPER|SHIFT`
+  (macOS) without requiring `config.leader`.
+- PowerShell integration launches `sessiontower` via `Start-Process -NoNewWindow -Wait` inside
+  PSReadLine's `Alt+N` handler so ConPTY attaches cleanly without triggering
+  `tui-terminal-required`.
+
+### Fixed
+
+- Cold-cache first-launch UI: start the background session scan before drawing the first TUI
+  frame and show a localized loading indicator (`tui-loading-sessions`) across all 5 languages
+  instead of flashing "No sessions found" before the initial index finishes.
+- macOS Zsh ZLE widget: prefer `<"$TTY"` (`/dev/ttysNNN`) over `</dev/tty` when fd 0 is
+  redirected to `/dev/null`, preventing macOS `kqueue` input reader initialization failures.
+
+### Upgrading
+
+- If you previously added a `sessiontower integrate` snippet, re-run
+  `sessiontower integrate <target>` to adopt the conflict-free `Alt+Shift+N` / `Cmd+Shift+N`
+  bindings and the macOS Zsh `<"$TTY"` / PowerShell `Start-Process` fixes.
+- No existing config keys were removed or changed.
+
+### Translations
+
+- `en`: complete
+- `es`: complete
+- `ja`: complete
+- `ko`: complete
+- `zh`: complete
+
 ## [0.2.0] - 2026-12-30
 
 Adds sandbox-safe two-tier handoff bundles, interactive relay picker controls, standalone

@@ -102,7 +102,7 @@ sessiontower new codex                     # 현재 폴더에서 새 세션 시�
                                                                          +---------------------------+
 ```
 
-세션을 넘기면 대상 작업 공간에 샌드박스 친화적인 2계층 인계 번들(`.sessiontower/handoff/<bundle-id>/`)을 생성합니다. `BRIEF.md`(최대 24,000자, 1회 읽기), `TRANSCRIPT.md`(필요 시 조회하는 전체 마스킹 기록), `bundle.json`(무결성 해시)을 담고 추적 중인 `.gitignore`는 건드리지 않은 채 `.git/info/exclude`에만 `.sessiontower/`를 추가합니다. 소유자 전용 권한(Unix `0700`/`0600`, Windows 생성 시점 `D:P` ACL)을 적용하고 24시간 뒤 자동 정리(또는 `sessiontower relay --clean`)하며, 읽기 전용 폴더에서는 사용자 임시 폴더 또는 기존 `show <ref> --transcript` 명령 모드(`--no-bundle`)로 자동 폴백합니다.
+세션을 넘기면 대상 작업 공간에 샌드박스 친화적인 2계층 인계 번들(`.sessiontower/handoff/<bundle-id>/`)을 생성합니다. `BRIEF.md`(최대 24,000자, 1회 읽기), `TRANSCRIPT.md`(필요 시 조회하는 전체 마스킹 기록), `bundle.json`(무결성 해시)을 담고 추적 중인 `.gitignore`는 건드리지 않은 채 `.git/info/exclude`에만 `.sessiontower/`를 추가합니다. 소유자 전용 권한(Unix `0700`/`0600`, Windows는 검증된 개인 루트의 ACL 상속으로 샌드박스 권한 SID를 유지하며 비개인 루트에서만 `D:P` 적용)을 적용하고 24시간 뒤 자동 정리(또는 `sessiontower relay --clean`)하며, 읽기 전용 폴더에서는 사용자 임시 폴더 또는 기존 `show <ref> --transcript` 명령 모드(`--no-bundle`)로 자동 폴백합니다.
 
 - **릴레이 피커 선택 제어 (2키 기본 유지).** `Tab` 후 `1`..`3`을 누르면 바로 인계되며, 실행 전에 `n`(안내 지시문), `s`(턴 슬라이스: `Smart`, `Last 5`, `Last 15`, `Last 30`, `From top`, `Full`), `d`(세션 폴더/현재 폴더 전환), `c`(클립보드 또는 SSH TTY OSC 52 복사), `e`(덮어쓰기 없는 마크다운 파일 저장)를 사용할 수 있습니다.
 - **취약한 포맷 변환 없음.** 문서화되지 않은 세션 포맷으로 다른 에이전트 저장소에 직접 쓰지 않고, 마스킹된 요약과 기록 파일을 받는 에이전트가 직접 읽습니다.

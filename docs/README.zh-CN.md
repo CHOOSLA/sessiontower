@@ -102,7 +102,7 @@ sessiontower new codex                     # 在当前目录启动新会话
                                                                          +---------------------------+
 ```
 
-发起交接时，sessiontower 会在目标工作区生成对沙盒友好的两层交接包 (`.sessiontower/handoff/<bundle-id>/`)，包含 `BRIEF.md` (不超过 24,000 字符，读取一次即可)、`TRANSCRIPT.md` (按需查阅的完整脱敏记录) 与 `bundle.json` (完整性哈希)。它会仅通过 `.git/info/exclude` 隐藏 `.sessiontower/` 而不修改 `.gitignore`，使用仅限所有者的权限 (Unix `0700`/`0600`，Windows 创建时 `D:P` ACL)，并在 24 小时后自动清理 (也可执行 `sessiontower relay --clean`)；当工作区只读或不可写时，会自动回退到用户临时目录或传统 `show <ref> --transcript` 命令模式 (`--no-bundle`)。
+发起交接时，sessiontower 会在目标工作区生成对沙盒友好的两层交接包 (`.sessiontower/handoff/<bundle-id>/`)，包含 `BRIEF.md` (不超过 24,000 字符，读取一次即可)、`TRANSCRIPT.md` (按需查阅的完整脱敏记录) 与 `bundle.json` (完整性哈希)。它会仅通过 `.git/info/exclude` 隐藏 `.sessiontower/` 而不修改 `.gitignore`，使用仅限所有者的权限 (Unix `0700`/`0600`，Windows 在已验证的私有根目录保留 ACL 继承以兼容沙盒 SID，非私有根目录回退 `D:P`)，并在 24 小时后自动清理 (也可执行 `sessiontower relay --clean`)；当工作区只读或不可写时，会自动回退到用户临时目录或传统 `show <ref> --transcript` 命令模式 (`--no-bundle`)。
 
 - **选择器可选控制 (保留双键默认)。** 按 `Tab` 后按 `1`..`3` 即可直接交接；启动前也可用 `n` (指导说明)、`s` (轮次切片: `Smart`、`Last 5`、`Last 15`、`Last 30`、`From top`、`Full`)、`d` (会话目录/当前目录切换)、`c` (系统剪贴板或 SSH TTY OSC 52 复制)、`e` (非覆盖 Markdown 导出)。
 - **不做脆弱的格式转换。** 不会向其他代理的目录写入未公开格式文件，而是由接收代理直接读取脱敏后的摘要与记录文件。

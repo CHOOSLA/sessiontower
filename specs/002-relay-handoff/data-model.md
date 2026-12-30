@@ -121,13 +121,17 @@ Staged directory created for a relay launch.
   `safe_id_slug` lowercases ASCII alphanumerics and `-` from the first 8 chars of session ID,
   falling back to `"session"` if empty).
 - Exclusive directory creation: on Unix `DirBuilder::mode(0o700)` and
-  `OpenOptions::create_new(true).mode(0o600)`; on Windows creation-time `SECURITY_ATTRIBUTES`
-  via `CreateDirectoryW` (`D:P(A;OICI;FA;;;<owner-sid>)`) and `CreateFileW` (`CREATE_NEW`,
-  `D:P(A;;FA;;;<owner-sid>)`) on app-owned handoff dirs and files in **both** `Workspace` and
-  `UserTemp` (**never** modifying `%TEMP%`'s own root ACL). Pre-existing handoff dirs must
-  verify `SE_DACL_PROTECTED` and owner-only allow ACEs (`EqualSid`), else fall back
-  immediately (`Workspace` -> `UserTemp` -> `paths.state/handoff-temp` -> `CommandFallback`).
-  Retry up to 8 `<seq4>` suffixes on `AlreadyExists`.
+  `OpenOptions::create_new(true).mode(0o600)`; on Windows, verify the parent directory DACL
+  allows only the current user, `SYSTEM`, `Administrators`, `CREATOR OWNER`, `S-1-15-*`
+  AppContainer/capability SIDs, mapped `CodexSandbox*` accounts, or unmapped non-machine-domain
+  synthetic capability SIDs, and inherit from that verified-private parent so Windows sandbox
+  ACEs propagate into `BRIEF.md` (**never** modifying `%TEMP%`'s own root ACL). When falling
+  back to `paths.state/handoff-temp` on a non-private parent or exporting an explicit file into
+  a shared directory, apply creation-time `SECURITY_ATTRIBUTES` with a protected `D:P` DACL
+  (current user, `SYSTEM`, `Administrators`, plus read/execute to `CodexSandboxUsers` if
+  present). Disallowed/shared workspace roots fall back immediately (`Workspace` -> `UserTemp`
+  -> `paths.state/handoff-temp` -> `CommandFallback`). Retry up to 8 `<seq4>` suffixes on
+  `AlreadyExists`.
 - Forbidden protected roots (`Config::protected_paths()`) contain all `AgentId::ALL`
   (enabled and disabled) stores and skill dirs plus `paths.cache` (`cache_dir`), separate from
   candidate write targets (workspace, temp handoff subdir, Git `info/exclude`, exports, and

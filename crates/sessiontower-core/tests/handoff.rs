@@ -873,3 +873,134 @@ fn us1_stage_bundle_220_turns_and_missing_cwd_decouples_to_user_temp() {
         let _ = remove_verified_bundle(&entry, &protected);
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_acl_allows_sandbox_inheritance_and_rejects_shared_dirs() {
+    use sessiontower_core::handoff::{
+        HandoffOptions, StagingMode, bundle_registry_entry, stage_bundle, write_export_file,
+    };
+    use sessiontower_core::mask::Masker;
+    use sessiontower_core::model::{AgentId, Role, Turn};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let env = test_env(tmp.path());
+    let cfg = Config::parse("");
+    let protected = cfg.protected_paths(&env);
+    let state_dir = paths(&env).state;
+    let masker = Masker::new(&[]).unwrap();
+
+    // 1. Normal private workspace keeps inherited ACL (not D:P protected) so Windows sandbox
+    // capability SIDs stamped onto the workspace propagate into BRIEF.md.
+    let repo = tmp.path().join("private_repo");
+    fs::create_dir_all(&repo).unwrap();
+    let session = make_session_with_cwd(
+        AgentId::Claude,
+        "aaaa1111-2222-4333-8444-555555555555",
+        "Win ACL",
+        Some(&repo),
+    );
+    let turns = vec![
+        Turn {
+            role: Role::User,
+            at: None,
+            text: "Test ACL".into(),
+        },
+        Turn {
+            role: Role::Assistant,
+            at: None,
+            text: "Done".into(),
+        },
+    ];
+    let bundle = stage_bundle(
+        &session,
+        &turns,
+        &masker,
+        &HandoffOptions::default(),
+        8,
+        &repo,
+        false,
+        &env,
+        &state_dir,
+        &protected,
+        1_798_604_000_000,
+    );
+    assert_eq!(bundle.staging, StagingMode::Workspace, "{bundle:?}");
+    let brief_path = bundle.brief_path.as_ref().unwrap();
+    let brief_acl = std::process::Command::new("icacls")
+        .arg(brief_path)
+        .output()
+        .unwrap();
+    assert!(brief_acl.status.success());
+    let brief_acl_text = String::from_utf8_lossy(&brief_acl.stdout);
+    assert!(
+        brief_acl_text.contains("(I)"),
+        "BRIEF.md must inherit workspace ACLs (not SE_DACL_PROTECTED): {brief_acl_text}"
+    );
+    if let Some(entry) = bundle_registry_entry(&bundle) {
+        let _ = remove_verified_bundle(&entry, &protected);
+    }
+
+    // 2. Shared directory granting Everyone (S-1-1-0) read/execute MUST refuse Workspace staging
+    // and fall back to UserTemp, while explicit write_export_file protects out.md with D:P.
+    let shared_repo = tmp.path().join("shared_repo");
+    fs::create_dir_all(&shared_repo).unwrap();
+    let grant = std::process::Command::new("icacls")
+        .arg(&shared_repo)
+        .args(["/grant", "*S-1-1-0:(OI)(CI)(RX)"])
+        .output()
+        .unwrap();
+    assert!(
+        grant.status.success(),
+        "icacls /grant failed: {}",
+        String::from_utf8_lossy(&grant.stderr)
+    );
+    let shared_acl = std::process::Command::new("icacls")
+        .arg(&shared_repo)
+        .output()
+        .unwrap();
+    let shared_acl_lower = String::from_utf8_lossy(&shared_acl.stdout).to_ascii_lowercase();
+    let grant_applied =
+        shared_acl_lower.contains("everyone") || shared_acl_lower.contains("s-1-1-0");
+    if grant_applied {
+        let fb = stage_bundle(
+            &session,
+            &turns,
+            &masker,
+            &HandoffOptions::default(),
+            8,
+            &shared_repo,
+            false,
+            &env,
+            &state_dir,
+            &protected,
+            1_798_604_001_000,
+        );
+        assert_eq!(fb.staging, StagingMode::UserTemp, "{fb:?}");
+        assert!(
+            !shared_repo.join(".sessiontower").exists(),
+            "shared workspace must not get .sessiontower/"
+        );
+        if let Some(entry) = bundle_registry_entry(&fb) {
+            let _ = remove_verified_bundle(&entry, &protected);
+        }
+
+        let out_file = shared_repo.join("out.md");
+        write_export_file(&out_file, "# export\n", &protected).unwrap();
+        let out_acl = std::process::Command::new("icacls")
+            .arg(&out_file)
+            .output()
+            .unwrap();
+        assert!(out_acl.status.success());
+        let out_acl_text = String::from_utf8_lossy(&out_acl.stdout);
+        let lower = out_acl_text.to_ascii_lowercase();
+        assert!(
+            !lower.contains("everyone") && !lower.contains("s-1-1-0"),
+            "explicit export in shared dir must strip Everyone via D:P: {out_acl_text}"
+        );
+    } else {
+        eprintln!(
+            "note: host sandbox dropped icacls Everyone grant; SID policy unit test covers rejection"
+        );
+    }
+}

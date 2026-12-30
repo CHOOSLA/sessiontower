@@ -102,7 +102,7 @@ sessiontower new codex                     # カレントフォルダで新規�
                                                                           +---------------------------+
 ```
 
-引き継ぎを実行すると、対象ワークスペース内にサンドボックス対応の 2 階層バンドル (`.sessiontower/handoff/<bundle-id>/`) を作成します。`BRIEF.md` (最大 24,000 文字、1回だけ参照)、`TRANSCRIPT.md` (必要時のみ参照する全マスク済みログ)、`bundle.json` (整合性ハッシュ) を含み、追跡中の `.gitignore` を変更せずに `.git/info/exclude` へ `.sessiontower/` を追加します。所有者のみ権限 (Unix `0700`/`0600`、Windows 作成時 `D:P` ACL) を設定し、24時間後の自動削除 (`sessiontower relay --clean` で即時削除) を行います。書き込み不可のフォルダではユーザー一時ディレクトリまたは従来の `show <ref> --transcript` コマンド方式 (`--no-bundle`) へ自動フォールバックします。
+引き継ぎを実行すると、対象ワークスペース内にサンドボックス対応の 2 階層バンドル (`.sessiontower/handoff/<bundle-id>/`) を作成します。`BRIEF.md` (最大 24,000 文字、1回だけ参照)、`TRANSCRIPT.md` (必要時のみ参照する全マスク済みログ)、`bundle.json` (整合性ハッシュ) を含み、追跡中の `.gitignore` を変更せずに `.git/info/exclude` へ `.sessiontower/` を追加します。所有者のみ権限 (Unix `0700`/`0600`、Windows は検証済みの個人ルート ACL 継承でサンドボックス SID を維持し、共有ルートでは `D:P` を適用) を設定し、24時間後の自動削除 (`sessiontower relay --clean` で即時削除) を行います。書き込み不可のフォルダではユーザー一時ディレクトリまたは従来の `show <ref> --transcript` コマンド方式 (`--no-bundle`) へ自動フォールバックします。
 
 - **引き継ぎピッカーの任意操作 (2キー既定を維持)。** `Tab` → `1`..`3` で即座に引き継ぎでき、起動前に `n` (指示メモ)、`s` (ターンスライス: `Smart`, `Last 5`, `Last 15`, `Last 30`, `From top`, `Full`)、`d` (セッションフォルダ/カレントフォルダ切替)、`c` (クリップボードまたは SSH TTY OSC 52 コピー)、`e` (上書きしない Markdown 保存) が使えます。
 - **壊れやすい形式変換を行いません。** 非公開のセッション形式で他エージェントの領域に書き込まず、マスク済みのブリーフとログを受け手自身が読み込みます。

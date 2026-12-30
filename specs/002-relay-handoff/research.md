@@ -13,25 +13,32 @@ dependency edges for existing `sha2 0.10.9` and `windows-sys 0.61.2` are updated
   unvalidated characters, and 4 hex sequence/random chars). Each bundle directory holds
   `BRIEF.md` (`<= 24,000` chars), `TRANSCRIPT.md` (unpaged full cleaned transcript with
   1-based `### Turn #<N> - <role>` headings), and `bundle.json` (metadata schema v1).
-  - **Creation modes, Windows creation-time DACLs, and exclusivity**: On Unix, create
+  - **Creation modes, Windows sandbox-aware private ACLs, and exclusivity**: On Unix, create
     directories with `DirBuilder::new().mode(0o700)` and files with
     `OpenOptions::create_new(true).mode(0o600)`. On Windows, obtain the current user SID via
-    `GetTokenInformation(TokenUser)` and pass `SECURITY_ATTRIBUTES` with a protected
-    non-inheriting owner-only DACL at **creation time** (requiring `Win32_Storage_FileSystem`
-    alongside `Win32_Foundation`, `Win32_Security`, `Win32_Security_Authorization`, and
-    `Win32_System_Threading` in `sessiontower-core/Cargo.toml`):
-    - Directories (`Workspace` `.sessiontower/handoff` when newly created, `<bundle_id>`, and
-      dedicated `UserTemp` `<user_temp>/sessiontower-handoff` / `<bundle_id>` — **never**
-      modifying `%TEMP%`'s own root ACL): `CreateDirectoryW` with
-      `D:P(A;OICI;FA;;;<owner-sid>)`.
-    - Files (`BRIEF.md`, `TRANSCRIPT.md`, `bundle.json`, export temp files): `CreateFileW`
-      with `CREATE_NEW` and `D:P(A;;FA;;;<owner-sid>)`.
+    `GetTokenInformation(TokenUser)` and verify/preserve private DACLs compatible with Windows
+    agent sandboxes (requiring `Win32_Storage_FileSystem` alongside `Win32_Foundation`,
+    `Win32_Security`, `Win32_Security_Authorization`, and `Win32_System_Threading` in
+    `sessiontower-core/Cargo.toml`):
+    - Verified-private directories (`Workspace` `.sessiontower/handoff`, `<bundle_id>`, and
+      `<user_temp>/sessiontower-handoff` / `<bundle_id>`, **never** modifying `%TEMP%`'s own
+      root ACL): verify the parent DACL allows only the current user, `SYSTEM`,
+      `BUILTIN\Administrators`, `CREATOR OWNER`, `S-1-15-*` AppContainer/capability SIDs,
+      mapped `CodexSandbox*` accounts, or unmapped non-machine-domain synthetic capability
+      SIDs (rejecting `Everyone`, `Authenticated Users`, `BUILTIN\Users`, other local
+      accounts including deleted accounts on the machine domain prefix, and any mapped domain
+      user/group). Create directories and files inheriting from the verified-private parent so
+      both existing and post-staging Windows sandbox capability SIDs propagate cleanly.
+    - Non-private fallbacks (`paths.state/handoff-temp` on a non-private parent, or explicit
+      `--output` files written into a shared directory): pass creation-time
+      `SECURITY_ATTRIBUTES` with a protected `D:P` DACL granting full control to the current
+      user, `SYSTEM`, and `BUILTIN\Administrators`, plus read/execute to `CodexSandboxUsers`
+      when present on the machine.
     - Pre-existing app-owned handoff directories (`.sessiontower/handoff` or
-      `<user_temp>/sessiontower-handoff`): verify via `GetSecurityInfo`,
-      `GetSecurityDescriptorControl` (`SE_DACL_PROTECTED`), and `GetAclInformation` / `GetAce`
-      / `EqualSid` that every allow ACE grants access **only** to `<owner-sid>`; if any
-      non-owner ACE or missing `SE_DACL_PROTECTED` bit is found, refuse immediately and fall
-      back (`Workspace` -> `UserTemp` -> `paths.state/handoff-temp` with creation-time `D:P` ->
+      `<user_temp>/sessiontower-handoff`): verify via `GetNamedSecurityInfoW` and
+      `GetAclInformation` / `GetAce` / `EqualSid` that every allow ACE matches the private
+      sandbox-aware policy above; if any disallowed SID is found, refuse immediately and fall
+      back (`Workspace` -> `UserTemp` -> `paths.state/handoff-temp` with strict `D:P` ->
       `CommandFallback`).
     - On `ERROR_ALREADY_EXISTS` / `AlreadyExists` for `<bundle_id>`, retry up to 8 `<seq4>`
       suffixes.

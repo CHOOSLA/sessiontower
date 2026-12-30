@@ -2452,17 +2452,147 @@ impl Drop for ScopedSd {
 }
 
 #[cfg(windows)]
-fn make_owner_only_sd(is_dir: bool) -> io::Result<ScopedSd> {
+fn domain_prefix_of_sid(sid_str: &str) -> Option<&str> {
+    if !sid_str.starts_with("S-1-5-21-") || sid_str.split('-').count() != 8 {
+        return None;
+    }
+    sid_str.rsplit_once('-').map(|(prefix, _)| prefix)
+}
+
+#[cfg(windows)]
+enum SidLookup {
+    Name(String),
+    Unmapped,
+    Other,
+}
+
+#[cfg(windows)]
+fn lookup_account_name_for_sid(sid: windows_sys::Win32::Security::PSID) -> SidLookup {
+    use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_NONE_MAPPED};
+    use windows_sys::Win32::Security::LookupAccountSidW;
+    let mut name_len = 0u32;
+    let mut domain_len = 0u32;
+    let mut sid_use = 0i32;
+    let ok = unsafe {
+        LookupAccountSidW(
+            std::ptr::null(),
+            sid,
+            std::ptr::null_mut(),
+            &mut name_len,
+            std::ptr::null_mut(),
+            &mut domain_len,
+            &mut sid_use,
+        )
+    };
+    if ok != 0 {
+        return SidLookup::Other;
+    }
+    let err = io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
+    if err == ERROR_NONE_MAPPED {
+        return SidLookup::Unmapped;
+    }
+    if err != ERROR_INSUFFICIENT_BUFFER || name_len == 0 {
+        return SidLookup::Other;
+    }
+    let mut name_buf = vec![0u16; name_len as usize];
+    let mut domain_buf = vec![0u16; domain_len.max(1) as usize];
+    let ok2 = unsafe {
+        LookupAccountSidW(
+            std::ptr::null(),
+            sid,
+            name_buf.as_mut_ptr(),
+            &mut name_len,
+            domain_buf.as_mut_ptr(),
+            &mut domain_len,
+            &mut sid_use,
+        )
+    };
+    if ok2 == 0 {
+        let err2 = io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
+        return if err2 == ERROR_NONE_MAPPED {
+            SidLookup::Unmapped
+        } else {
+            SidLookup::Other
+        };
+    }
+    let name_slice = &name_buf[..name_len.min(name_buf.len() as u32) as usize];
+    let name = String::from_utf16_lossy(name_slice)
+        .trim_end_matches('\0')
+        .to_string();
+    SidLookup::Name(name)
+}
+
+#[cfg(windows)]
+fn lookup_sid_string_by_name(name: &str) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+    use windows_sys::Win32::Security::LookupAccountNameW;
+    let wide: Vec<u16> = std::ffi::OsStr::new(name)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut sid_len = 0u32;
+    let mut domain_len = 0u32;
+    let mut sid_use = 0i32;
+    unsafe {
+        LookupAccountNameW(
+            std::ptr::null(),
+            wide.as_ptr(),
+            std::ptr::null_mut(),
+            &mut sid_len,
+            std::ptr::null_mut(),
+            &mut domain_len,
+            &mut sid_use,
+        );
+    }
+    let err = io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
+    if err != ERROR_INSUFFICIENT_BUFFER || sid_len == 0 {
+        return None;
+    }
+    let mut sid_buf = vec![0u8; sid_len as usize];
+    let mut domain_buf = vec![0u16; domain_len.max(1) as usize];
+    let ok = unsafe {
+        LookupAccountNameW(
+            std::ptr::null(),
+            wide.as_ptr(),
+            sid_buf.as_mut_ptr().cast(),
+            &mut sid_len,
+            domain_buf.as_mut_ptr(),
+            &mut domain_len,
+            &mut sid_use,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    sid_to_string(sid_buf.as_mut_ptr().cast()).ok()
+}
+
+/// Builds a strict protected `D:P` DACL granting full control to the current user, `SYSTEM`,
+/// and `BUILTIN\Administrators`, plus read/execute to `CodexSandboxUsers` if present on this
+/// machine. Used only when creating `state_dir/handoff-temp` on a non-private parent or when
+/// exporting an explicit file into a shared directory.
+#[cfg(windows)]
+fn make_strict_dp_sd(is_dir: bool) -> io::Result<ScopedSd> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     };
     let sid_buf = current_owner_sid()?;
     let sid_str = sid_to_string(owner_sid_ptr(&sid_buf))?;
+    let codex_sid = lookup_sid_string_by_name("CodexSandboxUsers");
     let sddl = if is_dir {
-        format!("D:P(A;OICI;FA;;;{sid_str})")
+        let mut s = format!("D:P(A;OICI;FA;;;{sid_str})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
+        if let Some(cs) = codex_sid {
+            s.push_str(&format!("(A;OICI;GRGX;;;{cs})"));
+        }
+        s
     } else {
-        format!("D:P(A;;FA;;;{sid_str})")
+        let mut s = format!("D:P(A;;FA;;;{sid_str})(A;;FA;;;SY)(A;;FA;;;BA)");
+        if let Some(cs) = codex_sid {
+            s.push_str(&format!("(A;;GRGX;;;{cs})"));
+        }
+        s
     };
     let wide: Vec<u16> = std::ffi::OsStr::new(&sddl)
         .encode_wide()
@@ -2484,15 +2614,46 @@ fn make_owner_only_sd(is_dir: bool) -> io::Result<ScopedSd> {
 }
 
 #[cfg(windows)]
-fn verify_existing_owner_only_dir(path: &Path) -> io::Result<()> {
+fn is_allowed_windows_sid(
+    is_self: bool,
+    ace_sid_str: &str,
+    my_domain_prefix: Option<&str>,
+    lookup: SidLookup,
+) -> bool {
+    if is_self
+        || matches!(ace_sid_str, "S-1-5-18" | "S-1-5-32-544" | "S-1-3-0")
+        || ace_sid_str.starts_with("S-1-15-")
+    {
+        return true;
+    }
+    match lookup {
+        SidLookup::Name(name) => name.to_ascii_lowercase().starts_with("codexsandbox"),
+        SidLookup::Unmapped => {
+            ace_sid_str.starts_with("S-1-5-21-")
+                && ace_sid_str.split('-').count() == 8
+                && my_domain_prefix.is_some_and(|dom| !ace_sid_str.starts_with(&format!("{dom}-")))
+        }
+        SidLookup::Other => false,
+    }
+}
+
+/// Verifies a Windows directory or file has a private DACL compatible with Windows sandboxes
+/// (allowing the current user, `SYSTEM`, `Administrators`, `CREATOR OWNER`, `S-1-15-*`
+/// AppContainer/capability SIDs, mapped `CodexSandbox*` accounts, and unmapped non-machine-domain
+/// Restricted-Token capability SIDs; rejecting `Everyone`, `Authenticated Users`, `BUILTIN\Users`,
+/// other local accounts, and any mapped domain user/group).
+#[cfg(windows)]
+fn verify_windows_private_acl(path: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
     use windows_sys::Win32::Security::{
-        ACCESS_ALLOWED_ACE, ACL_SIZE_INFORMATION, AclSizeInformation, DACL_SECURITY_INFORMATION,
-        EqualSid, GetAce, GetAclInformation, GetSecurityDescriptorControl,
-        GetSecurityDescriptorDacl, OWNER_SECURITY_INFORMATION, SE_DACL_PROTECTED,
+        ACCESS_ALLOWED_ACE, ACE_HEADER, ACL_SIZE_INFORMATION, AclSizeInformation,
+        DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation, GetSecurityDescriptorDacl,
+        OWNER_SECURITY_INFORMATION,
     };
+    const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+    const ACCESS_DENIED_ACE_TYPE: u8 = 1;
+
     let wide: Vec<u16> = path
         .as_os_str()
         .encode_wide()
@@ -2519,22 +2680,25 @@ fn verify_existing_owner_only_dir(path: &Path) -> io::Result<()> {
     let _guard = ScopedSd(sd);
     let sid_buf = current_owner_sid()?;
     let my_sid = owner_sid_ptr(&sid_buf);
-    if owner_sid.is_null() || unsafe { EqualSid(owner_sid, my_sid) } == 0 {
+    let my_sid_str = sid_to_string(my_sid)?;
+    let my_domain_prefix = domain_prefix_of_sid(&my_sid_str);
+
+    if owner_sid.is_null() {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "existing directory owner mismatch",
+            "missing owner SID",
         ));
     }
-    let mut control = 0u16;
-    let mut rev = 0u32;
-    if unsafe { GetSecurityDescriptorControl(sd, &mut control, &mut rev) } == 0
-        || (control & SE_DACL_PROTECTED == 0)
-    {
+    let owner_sid_str = sid_to_string(owner_sid)?;
+    let owner_ok = unsafe { EqualSid(owner_sid, my_sid) } != 0
+        || matches!(owner_sid_str.as_str(), "S-1-5-32-544" | "S-1-5-18");
+    if !owner_ok {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "existing directory DACL is not protected (D:P)",
+            "existing owner mismatch",
         ));
     }
+
     let mut present = 0;
     let mut defaulted = 0;
     let mut dacl_ptr = dacl;
@@ -2544,7 +2708,7 @@ fn verify_existing_owner_only_dir(path: &Path) -> io::Result<()> {
     {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "existing directory missing DACL",
+            "missing DACL",
         ));
     }
     let mut acl_info = ACL_SIZE_INFORMATION {
@@ -2566,29 +2730,101 @@ fn verify_existing_owner_only_dir(path: &Path) -> io::Result<()> {
     if acl_info.AceCount == 0 {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "existing directory has empty DACL",
+            "empty DACL",
         ));
     }
+
+    let mut saw_owner_or_admin = false;
     for i in 0..acl_info.AceCount {
         let mut ace_ptr = std::ptr::null_mut();
         if unsafe { GetAce(dacl_ptr, i, &mut ace_ptr) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        let ace = unsafe { &*(ace_ptr.cast::<ACCESS_ALLOWED_ACE>()) };
-        let ace_sid = (&ace.SidStart as *const u32).cast_mut().cast();
-        if unsafe { EqualSid(ace_sid, my_sid) } == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "existing directory grants access to another SID",
-            ));
+        let header = unsafe { &*(ace_ptr.cast::<ACE_HEADER>()) };
+        match header.AceType {
+            ACCESS_DENIED_ACE_TYPE => continue,
+            ACCESS_ALLOWED_ACE_TYPE => {
+                let ace = unsafe { &*(ace_ptr.cast::<ACCESS_ALLOWED_ACE>()) };
+                let ace_sid = (&ace.SidStart as *const u32).cast_mut().cast();
+                let ace_sid_str = sid_to_string(ace_sid)?;
+                let is_self = unsafe { EqualSid(ace_sid, my_sid) } != 0;
+                if is_self || ace_sid_str == "S-1-5-32-544" {
+                    saw_owner_or_admin = true;
+                }
+                let allowed = is_allowed_windows_sid(
+                    is_self,
+                    &ace_sid_str,
+                    my_domain_prefix,
+                    lookup_account_name_for_sid(ace_sid),
+                );
+                if !allowed {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        format!("existing ACL grants access to disallowed SID {ace_sid_str}"),
+                    ));
+                }
+            }
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "unsupported ACE type",
+                ));
+            }
         }
     }
-    let _ = LocalFree;
+    if !saw_owner_or_admin {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "DACL does not grant owner or administrators access",
+        ));
+    }
     Ok(())
 }
 
 #[cfg(windows)]
 fn ensure_private_dir(path: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS;
+    use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
+    match fs::symlink_metadata(path) {
+        Ok(m) => {
+            if is_symlink_or_reparse(&m) || !m.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "directory is reparse point or not a directory",
+                ));
+            }
+            verify_windows_private_acl(path)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let parent = path.parent().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "directory has no parent")
+            })?;
+            verify_windows_private_acl(parent)?;
+            let wide: Vec<u16> = path
+                .as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            if unsafe { CreateDirectoryW(wide.as_ptr(), std::ptr::null()) } == 0 {
+                let err = io::Error::last_os_error();
+                if err.raw_os_error() == Some(ERROR_ALREADY_EXISTS as i32) {
+                    return verify_windows_private_acl(path);
+                }
+                return Err(err);
+            }
+            if let Err(e) = verify_windows_private_acl(path) {
+                let _ = fs::remove_dir(path);
+                return Err(e);
+            }
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(windows)]
+fn ensure_private_dir_strict_dp(path: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS;
     use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
@@ -2601,31 +2837,50 @@ fn ensure_private_dir(path: &Path) -> io::Result<()> {
                     "directory is reparse point or not a directory",
                 ));
             }
-            verify_existing_owner_only_dir(path)
+            verify_windows_private_acl(path)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let sd = make_owner_only_sd(true)?;
-            let sa = SECURITY_ATTRIBUTES {
-                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-                lpSecurityDescriptor: sd.0,
-                bInheritHandle: 0,
+            let inherit = path
+                .parent()
+                .is_some_and(|p| verify_windows_private_acl(p).is_ok());
+            let sd = if inherit {
+                None
+            } else {
+                Some(make_strict_dp_sd(true)?)
             };
+            let sa = sd.as_ref().map(|s| SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: s.0,
+                bInheritHandle: 0,
+            });
+            let sa_ptr = sa
+                .as_ref()
+                .map_or(std::ptr::null(), |s| s as *const SECURITY_ATTRIBUTES);
             let wide: Vec<u16> = path
                 .as_os_str()
                 .encode_wide()
                 .chain(std::iter::once(0))
                 .collect();
-            if unsafe { CreateDirectoryW(wide.as_ptr(), &sa) } == 0 {
+            if unsafe { CreateDirectoryW(wide.as_ptr(), sa_ptr) } == 0 {
                 let err = io::Error::last_os_error();
                 if err.raw_os_error() == Some(ERROR_ALREADY_EXISTS as i32) {
-                    return verify_existing_owner_only_dir(path);
+                    return verify_windows_private_acl(path);
                 }
                 return Err(err);
+            }
+            if let Err(e) = verify_windows_private_acl(path) {
+                let _ = fs::remove_dir(path);
+                return Err(e);
             }
             Ok(())
         }
         Err(e) => Err(e),
     }
+}
+
+#[cfg(unix)]
+fn ensure_private_dir_strict_dp(path: &Path) -> io::Result<()> {
+    ensure_private_dir(path)
 }
 
 #[cfg(windows)]
@@ -2637,12 +2892,24 @@ fn create_private_file_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::{
         CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ,
     };
-    let sd = make_owner_only_sd(false)?;
-    let sa = SECURITY_ATTRIBUTES {
-        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: sd.0,
-        bInheritHandle: 0,
+    let inherit = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .pipe_private_parent();
+    let sd = if inherit {
+        None
+    } else {
+        Some(make_strict_dp_sd(false)?)
     };
+    let sa = sd.as_ref().map(|s| SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: s.0,
+        bInheritHandle: 0,
+    });
+    let sa_ptr = sa
+        .as_ref()
+        .map_or(std::ptr::null(), |s| s as *const SECURITY_ATTRIBUTES);
     let wide: Vec<u16> = path
         .as_os_str()
         .encode_wide()
@@ -2653,7 +2920,7 @@ fn create_private_file_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
             wide.as_ptr(),
             GENERIC_WRITE,
             FILE_SHARE_READ,
-            &sa,
+            sa_ptr,
             CREATE_NEW,
             FILE_ATTRIBUTE_NORMAL,
             std::ptr::null_mut(),
@@ -2663,8 +2930,29 @@ fn create_private_file_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     let mut f = unsafe { File::from_raw_handle(handle as _) };
-    f.write_all(bytes)?;
-    f.sync_all()
+    let write_res = f.write_all(bytes).and_then(|()| f.sync_all());
+    drop(f);
+    if let Err(e) = write_res {
+        let _ = fs::remove_file(path);
+        return Err(e);
+    }
+    if let Err(e) = verify_windows_private_acl(path) {
+        let _ = fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+trait PrivateParentExt {
+    fn pipe_private_parent(&self) -> bool;
+}
+
+#[cfg(windows)]
+impl PrivateParentExt for Path {
+    fn pipe_private_parent(&self) -> bool {
+        verify_windows_private_acl(self).is_ok()
+    }
 }
 
 fn candidate_temp_root(env: &Env, state_dir: &Path) -> PathBuf {
@@ -2720,8 +3008,13 @@ fn write_bundle_into_root(
         && let Some(parent) = root_dir.parent()
     {
         fs::create_dir_all(parent)?;
+        ensure_private_dir_strict_dp(root_dir)?;
     }
-    ensure_private_dir(root_dir)?;
+    if !(staging == StagingMode::UserTemp
+        && root_dir.file_name().is_some_and(|n| n == "handoff-temp"))
+    {
+        ensure_private_dir(root_dir)?;
+    }
 
     let stamp = format_utc_stamp(now_ms);
     let slug = safe_id_slug(&session.id);
@@ -2896,56 +3189,71 @@ pub fn stage_bundle(
         fallback_reason = Some("session folder missing; avoiding $HOME/.sessiontower/".into());
     }
 
-    // 2. Try UserTemp staging (with Windows state_dir/handoff-temp fallback inside candidate_temp_root).
+    // 2. Try UserTemp staging (with Windows state_dir/handoff-temp strict D:P fallback).
     let temp_root = candidate_temp_root(env, state_dir);
-    match write_bundle_into_root(
-        &temp_root,
-        StagingMode::UserTemp,
-        session,
-        opts,
-        brief_turns,
-        total_conv,
-        &brief,
-        &transcript_text,
-        bundle_masked,
-        now_ms,
-        protected,
-    ) {
-        Ok((bundle_id, bundle_dir, meta_sha)) => HandoffBundle {
-            bundle_id,
-            staging: StagingMode::UserTemp,
-            root_dir: Some(temp_root),
-            brief_path: Some(bundle_dir.join(BRIEF_FILE)),
-            transcript_path: Some(bundle_dir.join(TRANSCRIPT_FILE)),
-            bundle_dir: Some(bundle_dir),
-            git_exclude_updated: false,
-            git_exclude_warning,
-            fallback_reason,
-            masked_secrets: bundle_masked,
-            created_at_ms: now_ms,
-            meta_sha256: Some(meta_sha),
-            brief,
-            transcript_masked,
-        },
-        Err(e) => HandoffBundle {
-            bundle_id: String::new(),
-            staging: StagingMode::CommandFallback,
-            root_dir: None,
-            bundle_dir: None,
-            brief_path: None,
-            transcript_path: None,
-            git_exclude_updated: false,
-            git_exclude_warning,
-            fallback_reason: Some(format!(
-                "{}; temp staging failed: {e}",
-                fallback_reason.unwrap_or_default()
-            )),
-            masked_secrets: bundle_masked,
-            created_at_ms: now_ms,
-            meta_sha256: None,
-            brief,
-            transcript_masked,
-        },
+    let mut temp_candidates = vec![temp_root];
+    #[cfg(windows)]
+    {
+        let state_temp = state_dir.join("handoff-temp");
+        if temp_candidates[0] != state_temp {
+            temp_candidates.push(state_temp);
+        }
+    }
+    let mut last_temp_err = None;
+    for root in temp_candidates {
+        match write_bundle_into_root(
+            &root,
+            StagingMode::UserTemp,
+            session,
+            opts,
+            brief_turns,
+            total_conv,
+            &brief,
+            &transcript_text,
+            bundle_masked,
+            now_ms,
+            protected,
+        ) {
+            Ok((bundle_id, bundle_dir, meta_sha)) => {
+                return HandoffBundle {
+                    bundle_id,
+                    staging: StagingMode::UserTemp,
+                    root_dir: Some(root),
+                    brief_path: Some(bundle_dir.join(BRIEF_FILE)),
+                    transcript_path: Some(bundle_dir.join(TRANSCRIPT_FILE)),
+                    bundle_dir: Some(bundle_dir),
+                    git_exclude_updated: false,
+                    git_exclude_warning,
+                    fallback_reason,
+                    masked_secrets: bundle_masked,
+                    created_at_ms: now_ms,
+                    meta_sha256: Some(meta_sha),
+                    brief,
+                    transcript_masked,
+                };
+            }
+            Err(e) => last_temp_err = Some(e),
+        }
+    }
+    let e = last_temp_err.expect("at least one temp candidate");
+    HandoffBundle {
+        bundle_id: String::new(),
+        staging: StagingMode::CommandFallback,
+        root_dir: None,
+        bundle_dir: None,
+        brief_path: None,
+        transcript_path: None,
+        git_exclude_updated: false,
+        git_exclude_warning,
+        fallback_reason: Some(format!(
+            "{}; temp staging failed: {e}",
+            fallback_reason.unwrap_or_default()
+        )),
+        masked_secrets: bundle_masked,
+        created_at_ms: now_ms,
+        meta_sha256: None,
+        brief,
+        transcript_masked,
     }
 }
 
@@ -2984,7 +3292,12 @@ pub fn plan_bundle_paths(
     let seq = (now_ms as u64 & 0xffff) as u16;
     let bundle_id = format!("{stamp}-{}-{slug}-{seq:04x}", session.agent.as_str());
     let ws_root = launch_cwd.join(".sessiontower").join("handoff");
+    #[cfg(windows)]
+    let ws_acl_ok = !launch_cwd.exists() || verify_windows_private_acl(launch_cwd).is_ok();
+    #[cfg(not(windows))]
+    let ws_acl_ok = true;
     let use_ws = !launch_cwd_is_home_fallback
+        && ws_acl_ok
         && ensure_safe_write_target(&ws_root, protected).is_ok()
         && !find_first_dot_git(launch_cwd)
             .is_some_and(|(wt, _)| has_gitignore_negation(&wt, launch_cwd));
@@ -3400,4 +3713,63 @@ pub fn write_export_auto(
             "could not allocate unique export filename",
         ))
     }))
+}
+
+#[cfg(all(test, windows))]
+mod windows_acl_tests {
+    use super::{SidLookup, domain_prefix_of_sid, is_allowed_windows_sid};
+
+    #[test]
+    fn windows_sid_policy_allows_sandbox_and_rejects_shared_principals() {
+        let my_dom = domain_prefix_of_sid("S-1-5-21-4058026791-3980514454-305813317-1001");
+        assert_eq!(my_dom, Some("S-1-5-21-4058026791-3980514454-305813317"));
+
+        // Allowed principals
+        assert!(is_allowed_windows_sid(
+            true,
+            "S-1-5-21-4058026791-3980514454-305813317-1001",
+            my_dom,
+            SidLookup::Name("cnckd".into())
+        ));
+        for wk in ["S-1-5-18", "S-1-5-32-544", "S-1-3-0", "S-1-15-2-1"] {
+            assert!(is_allowed_windows_sid(false, wk, my_dom, SidLookup::Other));
+        }
+        assert!(is_allowed_windows_sid(
+            false,
+            "S-1-5-21-4058026791-3980514454-305813317-1003",
+            my_dom,
+            SidLookup::Name("CodexSandboxUsers".into())
+        ));
+        assert!(is_allowed_windows_sid(
+            false,
+            "S-1-5-21-1738072628-2425131502-3554860424-3962456714",
+            my_dom,
+            SidLookup::Unmapped
+        ));
+
+        // Disallowed shared / local / domain principals
+        for bad in [
+            ("S-1-1-0", SidLookup::Name("Everyone".into())),
+            ("S-1-5-11", SidLookup::Name("Authenticated Users".into())),
+            ("S-1-5-32-545", SidLookup::Name("Users".into())),
+            ("S-1-5-32-546", SidLookup::Name("Guests".into())),
+            ("S-1-5-7", SidLookup::Name("ANONYMOUS LOGON".into())),
+            // Deleted local account sharing the machine domain prefix MUST be rejected.
+            (
+                "S-1-5-21-4058026791-3980514454-305813317-1099",
+                SidLookup::Unmapped,
+            ),
+            // Mapped other local/domain user MUST be rejected.
+            (
+                "S-1-5-21-999999999-888888888-777777777-1002",
+                SidLookup::Name("otheruser".into()),
+            ),
+        ] {
+            assert!(
+                !is_allowed_windows_sid(false, bad.0, my_dom, bad.1),
+                "expected {} to be rejected",
+                bad.0
+            );
+        }
+    }
 }

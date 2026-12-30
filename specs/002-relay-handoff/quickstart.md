@@ -35,9 +35,14 @@ continuation response for each agent:
 
 | Target agent | Opening prompt points to `BRIEF.md` | `brief_reads == 1` | `external_home_accesses == 0` | Summarizes decisions and next steps |
 |--------------|--------------------------------------|--------------------|-------------------------------|-------------------------------------|
-| Claude Code | [ ] | [ ] | [ ] | [ ] |
-| Codex CLI | [ ] | [ ] | [ ] | [ ] |
-| Antigravity CLI | [ ] | [ ] | [ ] | [ ] |
+| Claude Code | [x] | [ ] | [ ] | [ ] |
+| Codex CLI | [x] | [ ] | [ ] | [ ] |
+| Antigravity CLI | [x] | [x] | [x] | [x] |
+
+Windows live Q2 run notes (`2026-12-30`):
+- **Antigravity CLI (`--sandbox`)**: passed live end-to-end (`status: SUCCESS`, `brief_reads == 1`, `transcript_reads == 0`, `external_home_accesses == 0`, accurate 3-decision and next-step summary, zero raw `ghp_` secrets).
+- **Codex CLI (`--sandbox read-only`)**: first live run uncovered that protected `D:P` ACLs stripped `CodexSandboxUsers` and Codex's synthetic capability SID, causing `Access is denied` on `BRIEF.md`. After switching verified-private roots to preserve parent ACL inheritance, `icacls` confirmed `BRIEF.md` inherits both `CodexSandboxUsers:(I)(M)` and the capability SID `(I)(M)`. Re-run of the live model reply was blocked locally by OpenAI usage limit (try again after reset).
+- **Claude Code (`--restricted --tools Read`)**: opening prompt pointed directly to `BRIEF.md`; live model execution was blocked locally by HTTP 403 `oauth_not_allowed_for_organization` (inactive subscription).
 
 1. Launch a relayed session in each workspace-scoped sandboxed agent.
 2. Confirm the opening prompt points directly to `.sessiontower/handoff/<bundle-id>/BRIEF.md`.
@@ -71,15 +76,17 @@ continuation response for each agent:
    `<user_temp>/sessiontower-handoff/<bundle-id>/` / `paths.state/handoff-temp/<bundle-id>/`)
    with a one-line notice, and `CommandFallback` when staging fails completely.
 3. Windows shared/inherited workspace or pre-created shared `<user_temp>/sessiontower-handoff`:
-   verify creation-time `SECURITY_ATTRIBUTES` (`D:P`) on newly created dirs/files, verify
-   `%TEMP%`'s own root ACL is never modified, and verify pre-existing shared dirs fail
-   `SE_DACL_PROTECTED` / `EqualSid` checks and fall back to `UserTemp` /
-   `paths.state/handoff-temp/<bundle-id>/` (with `D:P`), then `CommandFallback`.
+   verify verified-private parent ACL inheritance on newly created dirs/files (preserving
+   `CodexSandboxUsers` / `S-1-15-*` / unmapped foreign-domain capability SIDs while rejecting
+   `Everyone`, `Authenticated Users`, `BUILTIN\Users`, and other local/domain users), verify
+   `%TEMP%`'s own root ACL is never modified, and verify shared dirs fall back to `UserTemp` /
+   `paths.state/handoff-temp/<bundle-id>/` (with strict `D:P`), then `CommandFallback`.
 
 ### Q6. Owner-only permissions, `HandoffRegistry` expiry sweep, and `relay --clean` (`FR-007`)
 1. On Unix, verify bundle directory mode is `0700` and file modes are `0600`; on Windows,
-   verify creation-time protected non-inheriting owner-only `D:P` DACL on both `Workspace` and
-   `UserTemp` app subdirs.
+   verify sandbox-compatible private ACL inheritance on verified-private `Workspace` and
+   `UserTemp` subdirs, and strict protected `D:P` ACLs on `paths.state/handoff-temp` fallback
+   and explicit exports into shared directories.
 2. Verify `state_dir/handoff-registry.json` contains only paths, timestamps, and `meta_sha256`
    (no transcript text, titles, or notes). Verify corrupt registry triggers mandatory
    non-overwriting `.corrupt-<timestamp>.json` backup (preserving original on backup failure),

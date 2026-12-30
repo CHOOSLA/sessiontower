@@ -8,6 +8,59 @@ the tagged version into the GitHub release, so each section is written in the sh
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+Adds sandbox-safe two-tier handoff bundles, interactive relay picker controls, standalone
+Markdown export, native clipboard delivery with bounded OSC 52 fallback, and unified CLI flags
+for handing conversations between Claude Code, Codex and Antigravity.
+
+### Added
+
+- Two-tier sandbox-safe handoff bundles (`Workspace` under `.sessiontower/handoff/<id>/` with
+  automatic `info/exclude` management, falling back to `UserTemp` and `CommandFallback`) with
+  `BRIEF.md`, `TRANSCRIPT.md`, SHA-256 chain verification and a locked cleanup registry
+  (`sessiontower relay --clean`).
+- Interactive relay picker controls (`n` steering note, `s` turn slice cycle, `d` target folder
+  toggle, `c` copy and `e` export) in both the full-screen TUI and `--screen-reader` mode.
+- Standalone secret-masked Markdown export (`--output`), native clipboard delivery (Win32
+  privacy exclusion formats, `pbcopy`, `wl-copy`/`xclip`/`xsel`) with SSH-first bounded OSC 52
+  (including `$TMUX` DCS passthrough) and non-overwriting file fallback (`--copy`).
+- Unified CLI options on `relay` (`--note`, `--last`, `--from-turn`, `--full`, `--cwd`,
+  `--no-bundle`, `--copy`, `--output`, `--clean`, `--json`) and `--from-turn` / `--last` on
+  `show --transcript`, plus handoff root/registry status in `sessiontower doctor`.
+
+### Changed
+
+- `sessiontower relay` stages a two-tier bundle by default unless `--no-bundle` is passed.
+  `--print` remains read-only and outputs a `relay_plan` JSON document when combined with
+  `--json`.
+- `sessiontower show --transcript` accepts `--last` and `--from-turn` filtering.
+
+### Fixed
+
+- Windows sandbox compatibility: verified-private workspace roots preserve ACL inheritance so
+  `CodexSandboxUsers` and Restricted-Token capability SIDs can read `BRIEF.md` while shared
+  directories (`Everyone`, `Authenticated Users`, `BUILTIN\Users`) fall back to `UserTemp`.
+- Cross-platform protected-path canonicalization now resolves the deepest existing ancestor
+  prefix so symlinked roots (such as macOS `/var -> /private/var`) and Windows 8.3 short paths
+  are enforced even when protected subpaths do not yet exist.
+- Resolved Unix-only `clippy` lints in `handoff.rs` and Unix PTY `ESC`-prefix byte coalescing
+  in `tui_pty.rs`.
+
+### Upgrading
+
+- Run `sessiontower skill install` to refresh the embedded `sessiontower` skill for the new
+  bundle and relay flags.
+- No existing config keys were removed; new `[relay]` settings are optional with safe defaults.
+
+### Translations
+
+- `en`: complete
+- `es`: complete
+- `ja`: complete
+- `ko`: complete
+- `zh`: complete
+
 ## [0.1.0] - 2026-12-30
 
 First release: one list of Claude Code, Codex and Antigravity sessions, from which a session

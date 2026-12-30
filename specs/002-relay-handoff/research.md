@@ -405,13 +405,16 @@ dependency edges for existing `sha2 0.10.9` and `windows-sys 0.61.2` are updated
     pre-truncates `first_prompt` to 200 chars before masking while `Session.title` does not
     store title origin, all title consumers (`handoff.rs`, `relay.rs` `masked_title` /
     `session_name`, and `transcript.rs` header) share one helper:
-    1. When `session.title` has `>= 190` chars (accounting for `one_line`/trim normalization),
-       read the unclipped first `Role::User` prompt from the transcript.
-    2. Replace `session.title` with the unclipped prompt **only when** `one_line(raw_prompt)`
-       starts with `session.title` (preserving distinct custom 200-char user titles unchanged).
-    3. If the transcript cannot be read for a potentially clipped (`>= 190`-char) title, emit
-       `<short-id>` rather than leaking a potentially split partial secret token.
-    4. Run `Masker` before cutting to `100` chars (or the `HandoffBrief` `<= 650`-char header
+    1. When the transcript is readable, inspect the unclipped first `Role::User` prompt:
+       replace `session.title` with the unclipped prompt **only when**
+       `one_line(first_user_raw).chars().count() > 200` and
+       `one_line(first_user_raw).chars().take(200).collect::<String>().trim() == session.title`
+       (catching `< 190`-char whitespace-collapsed cuts while preserving distinct custom
+       200-char user titles unchanged).
+    2. Only when the transcript cannot be read, treat a `session.title` of `>= 190` chars as
+       potentially clipped and emit `<short-id>` rather than leaking a potentially split
+       partial secret token.
+    3. Run `Masker` before cutting to `100` chars (or the `HandoffBrief` `<= 650`-char header
        reduction ladder).
   - **TUI note editor boundary**: The inline note editor caps raw input at `4,096` chars:
     typing at `4,096` refuses further characters with a localized notice, and any paste that

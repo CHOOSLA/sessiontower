@@ -114,7 +114,7 @@ existing codes gain the clarified conditions below:
 |------|--------------|---------|
 | `12` | `clipboard_unavailable` | `--copy` could not deliver via native clipboard or OSC 52 (including oversized OSC 52 payloads or `--json`/`--screen-reader` without native clipboard). The export was saved to the fallback Markdown file path. |
 | `1` | `folder_missing` | `--cwd <PATH>` does not exist or is not a directory. |
-| `1` | `export_exists` | Explicit `--output <PATH>` already exists; files are never overwritten (`create_new(true)`). |
+| `1` | `export_exists` | Explicit `--output <PATH>` already exists; files are never overwritten (non-clobbering sibling-temp + link/rename creation). |
 | `1` | `unsafe_write_target` | Candidate write target (workspace, temp handoff subdir, Git `info/exclude`, export, or state registry/lock path) resolves inside `.git/`, `Config::protected_paths()` (all enabled/disabled `agent.home` / `agent.skill_dir` plus `cache_dir`), or through a symlink/reparse point. |
 | `10` | `relay_refused` / `relay_too_long` | Applies to `CommandFallback` / `--no-bundle` when `<bin>` path contains unsafe shell characters or the load command cannot fit, AND to bundle mode when the complete rendered launch command exceeds OS limits (including Windows UTF-16 `<= 7,500` code units across `use_shell=true`, direct `render_args`, `.cmd`/`.bat` refusal, and custom `agents.<id>.start` templates). |
 

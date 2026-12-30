@@ -87,11 +87,12 @@ Tier-1 Markdown payload (`BRIEF.md`), guaranteed `text.chars().count() <= 24_000
   Clipboard export):
   1. Reserve metadata header (`# sessiontower handoff brief v1` or export header) + footer
      pointer + omission banners: `<= 650` chars. Title uses the shared `resolve_masked_title`
-     provenance helper (recovering unclipped first `Role::User` prompt only when matching a
-     clipped prefix, preserving custom 200-char user titles, and falling back to `<short-id>`
-     if unreadable on a `>= 190`-char title). If metadata + banners + `## How to continue`
-     exceed `650` chars, apply the deterministic reduction ladder after masking: `title` cut
-     `80 -> 32`; `folder` `cut_middle` `96 -> 40 -> "-"`; `session` `cut_middle` `64`.
+     provenance helper (when readable, recovering the unclipped first `Role::User` prompt
+     only when `one_line(raw).chars().count() > 200` and `take(200).trim() == session.title`,
+     preserving custom 200-char user titles; when unreadable, falling back to `<short-id>` if
+     `session.title >= 190` chars). If metadata + banners + `## How to continue` exceed `650`
+     chars, apply the deterministic reduction ladder after masking: `title` cut `80 -> 32`;
+     `folder` `cut_middle` `96 -> 40 -> "-"`; `session` `cut_middle` `64`.
   2. Emit `## Steering instruction` (masked, cut after masking): `<= min(1_000, cap / 5)`.
   3. Emit `## Opening goal` (first `Role::User` message, `Turn #<U1>`, masked):
      `<= min(1_200, cap / 5)`. Emitted only when the session has at least one user turn AND
@@ -298,7 +299,7 @@ callers (`cmd/list.rs`, `cmd/relay.rs`, `cmd/show.rs`).
        |                                                                                         |
        | locked via handoff-registry.lock; recorded in handoff-registry.json                     | locked via handoff-registry.lock; recorded in handoff-registry.json
        v                                                                                         v
-  [Active] --(auto sweep >= 60s grace: age > ttl OR count > max; OR manual `relay --clean`)--> [Verify 3 files + metadata] --(extra entry)--> [skipped_unverified (kept)]
+  [Tracked on Disk] --(auto sweep >= 60s grace: age > ttl OR count > max; OR manual `relay --clean`)--> [Verify 3 files + metadata] --(extra entry)--> [skipped_unverified (kept)]
                                                                                                          |
                                                                                                     (verified)
                                                                                                          v
@@ -311,8 +312,8 @@ callers (`cmd/list.rs`, `cmd/relay.rs`, `cmd/show.rs`).
 |----------|----------|----------------------------|--------------------------------|
 | `<target_cwd>/.sessiontower/handoff/<bundle_id>/{BRIEF.md,TRANSCRIPT.md,bundle.json}` | Masked handoff brief, masked full transcript, metadata | Yes (masked, Unix `0700`/`0600`) | II (never touches agent stores), V (local only, never created under `$HOME` via `session.cwd` fallback, non-recursive verified sweep via TTL/cap + `relay --clean`) |
 | Unix `<os_temp>/sessiontower-handoff-<euid>/<bundle_id>/...` | Fallback when workspace is missing/read-only/refused (owner `uid == geteuid()`, `mode & 0o077 == 0`) | Yes (masked, Unix `0700`/`0600`) | II, V (local only, tracked in registry, non-recursive verified sweep) |
-| Windows profile-verified temp or `paths.state/handoff-temp/<bundle_id>/...` | Windows fallback when temp dir is outside user profile or workspace is unavailable (rejects reparse points; protected `D:P` owner-only ACL) | Yes (masked, owner-only `D:P` ACL) | II, V (local only, tracked in registry, non-recursive verified sweep) |
+| Windows `<user_temp>/sessiontower-handoff/<bundle_id>/...` or `paths.state/handoff-temp/<bundle_id>/...` | Windows fallback when temp dir is outside user profile or workspace is unavailable (never alters `%TEMP%` root ACL; rejects reparse points; creation-time protected `D:P` owner-only ACL) | Yes (masked, owner-only `D:P` ACL) | II, V (local only, tracked in registry, non-recursive verified sweep) |
 | `<git_dir>/info/exclude` (or `commondir/info/exclude`) | Single line `.sessiontower/` (idempotent) | No | II (never edits tracked `.gitignore` or agent files) |
-| `state_dir/handoff-registry.json` | Bundle paths, root dirs, creation timestamps | No | V (zero transcript text/titles/notes) |
+| `state_dir/handoff-registry.json` | Bundle paths, root dirs, creation timestamps, `meta_sha256` digests | No | V (zero transcript text/titles/notes) |
 | `state_dir/handoff-registry.lock` | Advisory lock file (`File::lock()` / `try_lock()`) serializing registry updates and sweeps | No | V (zero payload data) |
 | User-chosen or default `sessiontower-handoff-*.md` | Explicitly requested `--output` / `e` export (or headless `--copy` / OSC 52 cap fallback); sibling-temp + link/rename rejecting `.git/` and `Config::protected_paths()` | Yes (masked, user-owned file) | II, V (explicit user action, non-clobbering, zero network) |

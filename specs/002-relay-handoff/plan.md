@@ -64,7 +64,8 @@ existing workspace dependencies (`serde`, `serde_json`, `regex`, `unicode-segmen
   `AgentId::ALL` stores/skill dirs, `paths.cache`, and symlink/reparse targets).
 - `UserTemp` fallback: Unix `<os_temp>/sessiontower-handoff-<euid>/<bundle_id>/...` (numeric
   `libc::geteuid()`, verified `uid == geteuid()` and `mode & 0o077 == 0`); Windows
-  user-profile-checked `%TEMP%` with `D:P` ACL or `paths.state/handoff-temp/<bundle_id>/...`
+  user-profile-checked `<user_temp>/sessiontower-handoff/<bundle_id>/...` with creation-time
+  `D:P` ACL (never altering `%TEMP%` root) or `paths.state/handoff-temp/<bundle_id>/...`
   with `D:P` ACL (rejecting reparse points). Missing or absent `session.cwd` in `Session` mode
   sets `launch_cwd = $HOME` (`resume-home` notice) while staging uses `UserTemp` (never
   `$HOME/.sessiontower/`).
@@ -199,7 +200,7 @@ crates/
 │       │                      #      common write-target guard, locked registry + 60s grace window +
 │       │                      #      non-recursive verified deletion, 220-turn 6-page fixture
 │       └── handoff_export.rs  # NEW: HandoffExport proportional caps, Opening goal reinstatement,
-│                              #      create_new non-overwrite, export masking, < 250 ms median-of-5
+│                              #      sibling-temp non-clobber, export masking, < 250 ms median-of-5
 │                              #      release latency test on ~8 MiB (< 10 MiB) synthetic transcript
 └── sessiontower/
     ├── Cargo.toml             # 5 windows-sys = "0.61" features: Win32_Foundation,
@@ -238,7 +239,7 @@ crates/
     └── tests/
         ├── cli_doctor.rs      # additive `handoff_bundles` field assertions (incl. skipped_unverified)
         ├── cli_relay.rs       # --no-bundle --print migration, clap truth table, --copy non-TTY
-        │                      #      SSH_CONNECTION exit 12 dual-stream test, --output create_new/exit 1,
+        │                      #      SSH_CONNECTION exit 12 dual-stream test, --output non-clobber/exit 1,
         │                      #      --clean remaining_bundles==0, --note, --last/--from-turn/--full, --cwd
         ├── plain.rs           # screen-reader n/s/d/c/e prompts and zero-OSC-52 assertions
         └── tui_pty.rs         # PTY E2E coverage for Tab -> 1, Tab -> n/s/d/c/e -> 1, and interactive

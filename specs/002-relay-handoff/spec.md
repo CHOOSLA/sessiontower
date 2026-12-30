@@ -492,9 +492,9 @@ preserves bundle-less slices, and verify existing `v0.1.0` commands remain backw
   (with numbered `Turn #N` headers), and minimal metadata (bundle ID, creation timestamp, source
   session reference, staging mode, masked count, slice spec) used for deterministic lookup,
   verification, and expiry cleanup (`root_dir` is recorded in `HandoffRegistry`).
-- **HandoffRegistry**: A small local state file tracking staged bundle paths, roots, and creation
-  timestamps across all visited workspaces so expired bundles are swept automatically even for
-  folders the user does not reopen.
+- **HandoffRegistry**: A small local state file tracking staged bundle paths, roots, creation
+  timestamps, and bundle metadata digests across all visited workspaces so expired bundles are
+  swept automatically even for folders the user does not reopen.
 - **HandoffBrief**: The Tier-1 structured Markdown payload (`<= 24,000` characters) combining
   session metadata, optional steering note, opening user goal, deterministic file/tool trail
   (up to `30` unique entries), selected recent exchanges (with `Turn #N` truncation pointers for

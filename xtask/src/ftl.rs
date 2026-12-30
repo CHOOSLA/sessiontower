@@ -86,13 +86,15 @@ fn check(locales: &Path) -> Result<Vec<File>, String> {
         for key in found.keys().filter(|k| !english.contains_key(*k)) {
             errors.push(format!("{key} is not in en.ftl"));
         }
-        if let Some((_, text)) = found.get("relay-opening")
-            && text.chars().count() > OPENING_MAX
-        {
-            errors.push(format!(
-                "relay-opening is {} characters (at most {OPENING_MAX})",
-                text.chars().count()
-            ));
+        for (key, (_, text)) in &found {
+            if (key == "relay-opening" || key.starts_with("relay-opening-"))
+                && text.chars().count() > OPENING_MAX
+            {
+                errors.push(format!(
+                    "{key} is {} characters (at most {OPENING_MAX})",
+                    text.chars().count()
+                ));
+            }
         }
         files.push(File {
             lang,
@@ -266,6 +268,24 @@ mod tests {
         assert_eq!(
             plain(&[file("fr", &["a"], &[])]),
             "fr.ftl: 1 missing, 0 errors (missing ones are shown in English)\n  missing a\n"
+        );
+    }
+
+    #[test]
+    fn oversized_relay_opening_variant_fails() {
+        let dir = std::env::temp_dir().join(format!("st-ftl-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let long = "x".repeat(OPENING_MAX + 1);
+        fs::write(dir.join("en.ftl"), format!("relay-opening-bundle = {long}\n")).unwrap();
+        let files = check(&dir).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(files[0].fails());
+        assert!(
+            files[0]
+                .errors
+                .iter()
+                .any(|e| e.contains("relay-opening-bundle"))
         );
     }
 

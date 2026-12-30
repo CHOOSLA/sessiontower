@@ -2,6 +2,7 @@
 //! specs/001-session-relay/contracts/cli.md; exit code 2 is left to clap for usage errors.
 //! Help text lives in the locales as `cli-*` (help.rs), not in doc comments here.
 
+mod clipboard;
 mod cmd;
 mod help;
 mod plain;

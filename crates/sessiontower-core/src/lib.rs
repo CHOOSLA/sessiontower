@@ -9,6 +9,8 @@ pub mod adapters;
 pub mod brief;
 #[cfg(not(outside_closure = "config"))]
 pub mod config;
+#[cfg(not(outside_closure = "handoff"))]
+pub mod handoff;
 #[cfg(not(outside_closure = "i18n"))]
 pub mod i18n;
 #[cfg(not(outside_closure = "index"))]

@@ -74,10 +74,16 @@ sessiontower                               # 打开全屏 TUI
 sessiontower list --json                   # 按最新时间列出会话 (JSON schema v1)
 sessiontower search "dir:api login bug"    # 与 TUI 过滤框相同的搜索规则
 sessiontower show claude:1f3a --brief      # 最近几轮对话的预览摘要
-sessiontower show claude:1f3a --transcript # 交接使用的分页对话记录
+sessiontower show claude:1f3a --transcript # 回退模式使用的分页对话记录
+sessiontower show claude:1f3a --transcript --last 5 # 仅显示最近 5 轮 (支持 --from-turn N)
 sessiontower show claude:1f3a --json       # 完整清理后的 JSON 对话记录
 sessiontower resume claude:1f3a            # 在原代理与原目录恢复
-sessiontower relay claude:1f3a --to codex  # 交接给 Codex (--print 仅打印命令)
+sessiontower relay claude:1f3a --to codex  # 生成两层交接包并交接给 Codex
+sessiontower relay claude:1f3a --copy      # 复制脱敏 Markdown 交接文档 (剪贴板 / OSC 52)
+sessiontower relay claude:1f3a --output    # 保存脱敏 Markdown 交接文档 (不覆盖已有文件)
+sessiontower relay claude:1f3a --to codex --note "保持 API 稳定" --last 5 --cwd here
+sessiontower relay claude:1f3a --to codex --no-bundle --print  # 传统命令模式预演
+sessiontower relay --clean                 # 立即删除所有已跟踪的交接包并清理记录
 sessiontower new codex                     # 在当前目录启动新会话
 ```
 
@@ -88,19 +94,20 @@ sessiontower new codex                     # 在当前目录启动新会话
 ## 交接原理
 
 ```text
-  1. 选择任意会话                2. 按 Tab 选择目标代理               3. 目标代理读取分页记录
- +--------------------+       +----------------------------+       +---------------------------+
- | Claude / Codex /   |  -->  | 选择 Codex、Antigravity 或 |  -->  | 运行: sessiontower show   |
- | Antigravity (本地) |       | Claude Code (1..3)         |       | <ref> --transcript        |
- +--------------------+       +----------------------------+       | page 1/n .. n/n (已脱敏)  |
-                                                                   +---------------------------+
+  1. 选择任意会话                2. 按 Tab (可选: n/s/d/c/e)        3. 目标代理读取一次 BRIEF.md
+ +--------------------+       +----------------------------------+       +---------------------------+
+ | Claude / Codex /   |  -->  | 1..3 立即交接 (保留双键直达) 或   |  -->  | .sessiontower/handoff/    |
+ | Antigravity (本地) |       | c 复制 / e 导出文件              |       | <id>/BRIEF.md +           |
+ +--------------------+       +----------------------------------+       | TRANSCRIPT.md (已脱敏)    |
+                                                                         +---------------------------+
 ```
 
-发起交接时，sessiontower 会用一段简短开场消息(不超过 1,200 字符；必要时缩短或省略目录/标题，若不在 PATH 中则使用绝对路径)启动目标代理，并指引它运行 `sessiontower show <ref> --transcript`。原会话不会被修改，你可以在两个对话中各自继续。
+发起交接时，sessiontower 会在目标工作区生成对沙盒友好的两层交接包 (`.sessiontower/handoff/<bundle-id>/`)，包含 `BRIEF.md` (不超过 24,000 字符，读取一次即可)、`TRANSCRIPT.md` (按需查阅的完整脱敏记录) 与 `bundle.json` (完整性哈希)。它会仅通过 `.git/info/exclude` 隐藏 `.sessiontower/` 而不修改 `.gitignore`，使用仅限所有者的权限 (Unix `0700`/`0600`，Windows 创建时 `D:P` ACL)，并在 24 小时后自动清理 (也可执行 `sessiontower relay --clean`)；当工作区只读或不可写时，会自动回退到用户临时目录或传统 `show <ref> --transcript` 命令模式 (`--no-bundle`)。
 
-- **不做脆弱的格式转换。** 不会向其他代理的目录写入未公开格式文件，而是由接收代理自己读取带版本号的纯文本记录(与 JSON schema v1 对应)。
-- **超长对话自动分页。** 每页不超过 20,000 字符，末尾附带下一页命令，确保长对话也能顺利通过代理的命令输出限制。
-- **尽最大努力的密钥脱敏。** 常见凭据格式(API Key、Access Token、私钥、`password=` 赋值)会在 `list`、`search`、`show` 的所有输出(纯文本、`--json`、`--brief`、`--transcript`)以及交接开场消息中替换为 `[secret masked]`。脱敏无法覆盖未知格式，交接敏感对话前建议先用 `sessiontower relay <ref> --to <agent> --print` 与 `sessiontower show <ref> --transcript` 检查，并可通过 `relay.extra_secret_patterns` 添加自定义正则。TUI 自身屏幕不做脱敏。
+- **选择器可选控制 (保留双键默认)。** 按 `Tab` 后按 `1`..`3` 即可直接交接；启动前也可用 `n` (指导说明)、`s` (轮次切片: `Smart`、`Last 5`、`Last 15`、`Last 30`、`From top`、`Full`)、`d` (会话目录/当前目录切换)、`c` (系统剪贴板或 SSH TTY OSC 52 复制)、`e` (非覆盖 Markdown 导出)。
+- **不做脆弱的格式转换。** 不会向其他代理的目录写入未公开格式文件，而是由接收代理直接读取脱敏后的摘要与记录文件。
+- **超长对话分页回退。** 在 `--no-bundle` 或暂存失败时，每页不超过 20,000 字符，末尾保留 `--last`/`--from-turn` 参数和下一页命令。
+- **截断前先进行密钥脱敏。** 常见凭据格式 (API Key、Access Token、私钥、`password=` 赋值) 会在标题、工具轨迹、说明、摘要、记录、剪贴板复制和文件导出截断前替换为 `[secret masked]`。脱敏无法覆盖未知格式，交接敏感对话前建议先用 `sessiontower relay <ref> --to <agent> --print` 与 `sessiontower show <ref> --transcript` 检查，并可通过 `relay.extra_secret_patterns` 添加自定义正则。TUI 自身屏幕不做脱敏。
 
 ## 支持的代理
 
@@ -167,7 +174,9 @@ sessiontower new codex                     # 在当前目录启动新会话
 - Linux / macOS: `$XDG_CONFIG_HOME/sessiontower/config.toml` (默认 `~/.config/sessiontower/config.toml`；macOS 也支持 `~/Library/Application Support/sessiontower/config.toml`)
 - Windows: `%APPDATA%\sessiontower\config.toml`
 
-可用 `SESSIONTOWER_CONFIG` 指定其他路径。所有配置键详见 [config.md](../specs/001-session-relay/contracts/config.md)。
+可用 `SESSIONTOWER_CONFIG` 指定其他路径。基础配置键详见 [config.md](../specs/001-session-relay/contracts/config.md)，富交接规范 (`[relay]`、统一 CLI、选择器按键与交接包格式) 详见 [specs/002-relay-handoff/contracts/](../specs/002-relay-handoff/contracts/)。
+
+- **`[relay]` 选项:** `stage_bundle` (`true`)、`brief_turns` (`8`)、`clipboard_max_chars` (`32000`)、`bundle_ttl_hours` (`24`)、`max_bundles` (`50`)、`extra_secret_patterns` (`[]`)。
 
 - **语言:** `ui.language = "auto"` 自动跟随系统语言，未提供翻译时回退英文。内置 `en`、`ko`、`ja`、`zh`、`es`。
 - **主题与对比度:** `ui.theme = "auto"` 在启动时自动探测终端明暗背景 (OSC 11)；所有颜色均校验 WCAG 4.5:1 对比度，`NO_COLOR` 会关闭色彩。

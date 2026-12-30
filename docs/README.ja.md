@@ -74,10 +74,16 @@ sessiontower                               # 全画面 TUI を開く
 sessiontower list --json                   # 新しい順のセッション一覧 (JSON スキーマ v1)
 sessiontower search "dir:api login bug"    # TUI フィルタと同じ検索
 sessiontower show claude:1f3a --brief      # 直近ターンの要約プレビュー
-sessiontower show claude:1f3a --transcript # 引き継ぎで使うページ分割済みログ
+sessiontower show claude:1f3a --transcript # フォールバック時に使うページ分割ログ
+sessiontower show claude:1f3a --transcript --last 5 # 直近 5 ターンのみ (--from-turn N 対応)
 sessiontower show claude:1f3a --json       # 整形済み全ログを JSON で出力
 sessiontower resume claude:1f3a            # 元のエージェントとフォルダで再開
-sessiontower relay claude:1f3a --to codex  # Codex へ引き継ぎ (--print はコマンドのみ表示)
+sessiontower relay claude:1f3a --to codex  # 2階層バンドルを作成して Codex へ引き継ぎ
+sessiontower relay claude:1f3a --copy      # マスク済み Markdown をコピー (クリップボード / OSC 52)
+sessiontower relay claude:1f3a --output    # マスク済み Markdown を上書きなしで保存
+sessiontower relay claude:1f3a --to codex --note "API を維持" --last 5 --cwd here
+sessiontower relay claude:1f3a --to codex --no-bundle --print  # 従来のコマンド方式ドライラン
+sessiontower relay --clean                 # 追跡中の引き継ぎバンドルを即時削除し整理
 sessiontower new codex                     # カレントフォルダで新規セッション開始
 ```
 
@@ -88,19 +94,20 @@ sessiontower new codex                     # カレントフォルダで新規�
 ## 引き継ぎの仕組み
 
 ```text
-  1. セッションを選ぶ             2. Tab で引き継ぎ先を選択           3. 引き継ぎ先がログを読み込む
- +---------------------+       +----------------------------+       +---------------------------+
- | Claude / Codex /    |  -->  | Codex, Antigravity または  |  -->  | 実行: sessiontower show   |
- | Antigravity (local) |       | Claude Code を選択 (1..3)  |       | <ref> --transcript        |
- +---------------------+       +----------------------------+       | page 1/n .. n/n (マスク)  |
-                                                                   +---------------------------+
+  1. セッションを選ぶ             2. Tab (任意: n/s/d/c/e)           3. 受け手が BRIEF.md を1回読む
+ +---------------------+       +----------------------------------+       +---------------------------+
+ | Claude / Codex /    |  -->  | 1..3 即時起動 (2キー既定) または  |  -->  | .sessiontower/handoff/    |
+ | Antigravity (local) |       | c コピー / e ファイル出力         |       | <id>/BRIEF.md +           |
+ +---------------------+       +----------------------------------+       | TRANSCRIPT.md (マスク)    |
+                                                                          +---------------------------+
 ```
 
-引き継ぎを実行すると、元エージェント名、タイトル、フォルダを含む短い開始メッセージ(最大 1,200 文字。収まらない場合はフォルダやタイトルを短縮/省略し、PATH 上にない場合は絶対パスを使用)を添えて対象エージェントを起動し、`sessiontower show <ref> --transcript` の実行を依頼します。元のセッションは変更されないため、両方のスレッドで作業を続けられます。
+引き継ぎを実行すると、対象ワークスペース内にサンドボックス対応の 2 階層バンドル (`.sessiontower/handoff/<bundle-id>/`) を作成します。`BRIEF.md` (最大 24,000 文字、1回だけ参照)、`TRANSCRIPT.md` (必要時のみ参照する全マスク済みログ)、`bundle.json` (整合性ハッシュ) を含み、追跡中の `.gitignore` を変更せずに `.git/info/exclude` へ `.sessiontower/` を追加します。所有者のみ権限 (Unix `0700`/`0600`、Windows 作成時 `D:P` ACL) を設定し、24時間後の自動削除 (`sessiontower relay --clean` で即時削除) を行います。書き込み不可のフォルダではユーザー一時ディレクトリまたは従来の `show <ref> --transcript` コマンド方式 (`--no-bundle`) へ自動フォールバックします。
 
-- **壊れやすい形式変換を行いません。** 非公開のセッション形式で他エージェントの領域に書き込まず、バージョン管理されたテキスト形式(JSON スキーマ v1 対応)を受け手自身が読み込みます。
-- **長い会話もページ分割で対応。** 出力は1ページ最大 20,000 文字に分割され、各ページ末尾に次ページのコマンドが記載されるため、エージェント側のコマンド出力上限内に収まります。
-- **ベストエフォートの秘密情報マスク。** 既知の形式(API キー、アクセストークン、秘密鍵、`password=` 代入)は `list`、`search`、`show` の各出力(通常表示、`--json`、`--brief`、`--transcript`)と引き継ぎ開始メッセージで `[secret masked]` に置換されます。未対応形式はそのまま渡るため、機密を含む会話は事前に `sessiontower relay <ref> --to <agent> --print` と `sessiontower show <ref> --transcript` で確認し、必要に応じて `relay.extra_secret_patterns` に正規表現を追加してください。TUI 自体の画面はマスクされません。
+- **引き継ぎピッカーの任意操作 (2キー既定を維持)。** `Tab` → `1`..`3` で即座に引き継ぎでき、起動前に `n` (指示メモ)、`s` (ターンスライス: `Smart`, `Last 5`, `Last 15`, `Last 30`, `From top`, `Full`)、`d` (セッションフォルダ/カレントフォルダ切替)、`c` (クリップボードまたは SSH TTY OSC 52 コピー)、`e` (上書きしない Markdown 保存) が使えます。
+- **壊れやすい形式変換を行いません。** 非公開のセッション形式で他エージェントの領域に書き込まず、マスク済みのブリーフとログを受け手自身が読み込みます。
+- **長い会話のページ分割フォールバック。** `--no-bundle` や作成失敗時は 1 ページ最大 20,000 文字に分割し、`--last`/`--from-turn` を保持した次ページコマンドを末尾に付けます。
+- **切り詰め前の秘密情報マスク。** 既知の形式 (API キー、アクセストークン、秘密鍵、`password=` 代入) はタイトル、操作履歴、メモ、ブリーフ、ログ、コピー、ファイル出力を切り詰める前に `[secret masked]` に置換します。未対応形式はそのまま渡るため、機密を含む会話は事前に `sessiontower relay <ref> --to <agent> --print` と `sessiontower show <ref> --transcript` で確認し、必要に応じて `relay.extra_secret_patterns` に正規表現を追加してください。TUI 自体の画面はマスクされません。
 
 ## 対応エージェント
 
@@ -167,7 +174,9 @@ sessiontower new codex                     # カレントフォルダで新規�
 - Linux / macOS: `$XDG_CONFIG_HOME/sessiontower/config.toml` (既定 `~/.config/sessiontower/config.toml`。macOS は `~/Library/Application Support/sessiontower/config.toml` も可)
 - Windows: `%APPDATA%\sessiontower\config.toml`
 
-`SESSIONTOWER_CONFIG` で別パスを指定できます。全キー仕様は [config.md](../specs/001-session-relay/contracts/config.md) を参照してください。
+`SESSIONTOWER_CONFIG` で別パスを指定できます。基本キー仕様は [config.md](../specs/001-session-relay/contracts/config.md) に、リッチ引き継ぎ仕様 (`[relay]`、統合 CLI、ピッカー操作、バンドル形式) は [specs/002-relay-handoff/contracts/](../specs/002-relay-handoff/contracts/) にあります。
+
+- **`[relay]` オプション:** `stage_bundle` (`true`)、`brief_turns` (`8`)、`clipboard_max_chars` (`32000`)、`bundle_ttl_hours` (`24`)、`max_bundles` (`50`)、`extra_secret_patterns` (`[]`)。
 
 - **言語:** `ui.language = "auto"` は OS 言語に従い、未対応言語は英語になります。同梱言語は `en`, `ko`, `ja`, `zh`, `es` です。
 - **テーマとコントラスト:** `ui.theme = "auto"` は起動時にターミナル背景の明暗 (OSC 11) を自動判定します。全色が WCAG 4.5:1 を満たすか検証され、`NO_COLOR` で色を無効化できます。

@@ -74,10 +74,16 @@ sessiontower                               # open the full-screen TUI
 sessiontower list --json                   # sessions newest first (JSON schema v1)
 sessiontower search "dir:api login bug"    # same matching as the TUI filter
 sessiontower show claude:1f3a --brief      # latest turns preview
-sessiontower show claude:1f3a --transcript # paged cleaned transcript used by relay
+sessiontower show claude:1f3a --transcript # paged cleaned transcript used by fallback relay
+sessiontower show claude:1f3a --transcript --last 5 # slice latest 5 turns (or --from-turn N)
 sessiontower show claude:1f3a --json       # full cleaned transcript as JSON
 sessiontower resume claude:1f3a            # resume in original agent and folder
-sessiontower relay claude:1f3a --to codex  # hand off to Codex (--print shows command only)
+sessiontower relay claude:1f3a --to codex  # stage 2-tier bundle and hand off to Codex
+sessiontower relay claude:1f3a --copy      # copy masked Markdown handoff (OS clipboard or OSC 52)
+sessiontower relay claude:1f3a --output    # export masked Markdown handoff file (non-overwriting)
+sessiontower relay claude:1f3a --to codex --note "Keep API stable" --last 5 --cwd here
+sessiontower relay claude:1f3a --to codex --no-bundle --print  # legacy command-mode dry-run
+sessiontower relay --clean                 # remove tracked handoff bundles and prune registry
 sessiontower new codex                     # start a new session in the current folder
 ```
 
@@ -88,19 +94,20 @@ References (`<ref>`) accept `<agent>:<id-or-unique-prefix>` (such as `codex:019b
 ## How relay works
 
 ```text
-  1. Pick any session          2. Press Tab and pick target         3. Target reads transcript
- +--------------------+       +----------------------------+       +---------------------------+
- | Claude / Codex /   |  -->  | Choose Codex, Antigravity  |  -->  | Runs: sessiontower show   |
- | Antigravity (local)|       | or Claude Code (1..3)      |       | <ref> --transcript        |
- +--------------------+       +----------------------------+       | page 1/n .. n/n (masked)  |
-                                                                   +---------------------------+
+  1. Pick any session          2. Press Tab (optional n/s/d/c/e)    3. Target reads BRIEF.md once
+ +--------------------+       +----------------------------------+       +---------------------------+
+ | Claude / Codex /   |  -->  | 1..3 launch target (2-key fast   |  -->  | .sessiontower/handoff/    |
+ | Antigravity (local)|       | path), or c copy / e export      |       | <id>/BRIEF.md +           |
+ +--------------------+       +----------------------------------+       | TRANSCRIPT.md (masked)    |
+                                                                         +---------------------------+
 ```
 
-When you relay a session, sessiontower starts the target agent with a short opening message (at most 1,200 characters; folder and title are shortened or omitted if needed to fit, and an absolute path is used if `sessiontower` is not on the agent's PATH) telling it to run `sessiontower show <ref> --transcript`. The original session is left untouched so you can keep working in either thread.
+When you relay a session, sessiontower stages a sandbox-friendly two-tier handoff bundle inside the target workspace at `.sessiontower/handoff/<bundle-id>/` containing `BRIEF.md` (capped at 24,000 characters, read once), `TRANSCRIPT.md` (full masked history for on-demand lookup), and `bundle.json` (integrity hashes). It hides `.sessiontower/` via `.git/info/exclude` without ever touching tracked `.gitignore` files, sets owner-only permissions (`0700`/`0600` on Unix; creation-time owner-only `D:P` ACLs on Windows), tracks bundles in a locked registry for automatic 24-hour expiry cleanup (plus immediate `sessiontower relay --clean`), and falls back cleanly to a user temp directory or the legacy `show <ref> --transcript` command mode (`--no-bundle`) when a workspace is read-only or unavailable.
 
-- **No fragile format conversion.** It never writes undocumented session files into another agent's store; the receiving agent reads a stable, versioned text transcript (matching JSON schema v1) itself.
-- **Paged for long conversations.** Output is split into pages of at most 20,000 characters, each ending with the exact command for the next page, so long conversations stay inside agent command-output limits.
-- **Best-effort secret masking.** Known credential formats (API keys, access tokens, private keys, `password=` assignments) are replaced with `[secret masked]` in `list`, `search` and `show` outputs (human text, `--json`, `--brief` and `--transcript`) and in the relay opening message. Masking reduces accidental exposure but cannot catch unrecognised formats. Run `sessiontower relay <ref> --to <agent> --print` and `sessiontower show <ref> --transcript` to review sensitive conversations before relaying, and add custom regexes with `relay.extra_secret_patterns`. The TUI's own screen is not masked.
+- **Optional Relay Picker controls (2-keypress default kept).** Press `Tab` then `1`..`3` to launch immediately with the smart brief and session folder, or refine before launching: `n` adds a steering note, `s` cycles turn slices (`Smart`, `Last 5`, `Last 15`, `Last 30`, `From top`, `Full`), `d` toggles between the session folder and current folder, `c` copies a masked Markdown handoff (native clipboard, bounded OSC 52 on interactive SSH TTYs, or saved file fallback), and `e` exports a non-overwriting Markdown file without closing the picker.
+- **No fragile format conversion.** It never writes undocumented session files into another agent's store; the receiving agent reads a clean, masked brief and transcript directly.
+- **Paged fallback for long conversations.** With `--no-bundle` (or when staging fails), output is split into pages of at most 20,000 characters, each ending with the exact command (preserving `--last` or `--from-turn`) for the next page.
+- **Best-effort secret masking before every truncation.** Known credential formats (API keys, access tokens, private keys, `password=` assignments) are replaced with `[secret masked]` before cutting titles, footprints, notes, briefs, transcripts, clipboard copies, or file exports. Masking reduces accidental exposure but cannot catch unrecognised formats. Run `sessiontower relay <ref> --to <agent> --print` and `sessiontower show <ref> --transcript` to review sensitive conversations before relaying, and add custom regexes with `relay.extra_secret_patterns`. The TUI's own screen is not masked.
 
 ## Supported agents
 
@@ -167,7 +174,9 @@ Everything works with zero configuration. To customise settings, create `config.
 - Linux / macOS: `$XDG_CONFIG_HOME/sessiontower/config.toml` (defaults to `~/.config/sessiontower/config.toml`; macOS also accepts `~/Library/Application Support/sessiontower/config.toml`)
 - Windows: `%APPDATA%\sessiontower\config.toml`
 
-Set `SESSIONTOWER_CONFIG` to use another path. Every key is documented in [config.md](specs/001-session-relay/contracts/config.md).
+Set `SESSIONTOWER_CONFIG` to use another path. Base keys are documented in [config.md](specs/001-session-relay/contracts/config.md), and rich handoff contracts (`[relay]`, unified CLI, picker keys, and bundle format) live under [specs/002-relay-handoff/contracts/](specs/002-relay-handoff/contracts/).
+
+- **`[relay]` options:** `stage_bundle` (`true`), `brief_turns` (`8`), `clipboard_max_chars` (`32000`), `bundle_ttl_hours` (`24`), `max_bundles` (`50`), and `extra_secret_patterns` (`[]`).
 
 - **Languages:** `ui.language = "auto"` follows your OS language, falling back to English when untranslated. Shipped languages are `en`, `ko`, `ja`, `zh` and `es`.
 - **Themes and contrast:** `ui.theme = "auto"` auto-detects light or dark terminals once per launch (via OSC 11); set `"dark"` or `"light"` if needed. Every colour is checked against a 4.5:1 WCAG contrast ratio, and `NO_COLOR` turns colour output off.

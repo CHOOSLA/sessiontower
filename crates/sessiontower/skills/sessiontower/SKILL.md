@@ -41,3 +41,7 @@ shown as `[secret masked]`.
 
 Tell the user in a few lines what was decided and what was left to do, then continue from there.
 If a command fails or `sessiontower` is not installed, say so; do not guess the conversation.
+
+Optional: to hand off the conversation to another tool or export a standalone summary, run
+`sessiontower relay <reference> --copy` or `sessiontower relay <reference> --output` to produce
+a secret-masked Markdown handoff document.

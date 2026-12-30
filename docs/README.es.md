@@ -74,10 +74,16 @@ sessiontower                               # abre la TUI a pantalla completa
 sessiontower list --json                   # sesiones más recientes primero (esquema JSON v1)
 sessiontower search "dir:api login bug"    # misma búsqueda que el filtro de la TUI
 sessiontower show claude:1f3a --brief      # vista previa de los últimos turnos
-sessiontower show claude:1f3a --transcript # historial por páginas usado en el relevo
+sessiontower show claude:1f3a --transcript # historial por páginas usado como respaldo
+sessiontower show claude:1f3a --transcript --last 5 # últimos 5 turnos (o --from-turn N)
 sessiontower show claude:1f3a --json       # historial limpio completo en JSON
 sessiontower resume claude:1f3a            # reanuda en el agente y carpeta originales
-sessiontower relay claude:1f3a --to codex  # releva a Codex (--print solo muestra el comando)
+sessiontower relay claude:1f3a --to codex  # crea paquete de dos niveles y releva a Codex
+sessiontower relay claude:1f3a --copy      # copia Markdown enmascarado (portapapeles o OSC 52)
+sessiontower relay claude:1f3a --output    # guarda Markdown enmascarado sin sobrescribir
+sessiontower relay claude:1f3a --to codex --note "Mantener API" --last 5 --cwd here
+sessiontower relay claude:1f3a --to codex --no-bundle --print  # vista previa del modo legado
+sessiontower relay --clean                 # elimina los paquetes registrados y limpia el registro
 sessiontower new codex                     # inicia una sesión nueva en la carpeta actual
 ```
 
@@ -88,19 +94,20 @@ Las referencias (`<ref>`) aceptan `<agente>:<id-o-prefijo-único>` (como `codex:
 ## Cómo funciona el relevo
 
 ```text
-  1. Elige una sesión           2. Pulsa Tab y elige destino         3. El destino lee el historial
- +---------------------+       +----------------------------+       +-------------------------------+
- | Claude / Codex /    |  -->  | Elige Codex, Antigravity   |  -->  | Ejecuta: sessiontower show    |
- | Antigravity (local) |       | o Claude Code (1..3)       |       | <ref> --transcript            |
- +---------------------+       +----------------------------+       | page 1/n .. n/n (enmascarado) |
-                                                                   +-------------------------------+
+  1. Elige una sesión           2. Pulsa Tab (opcional: n/s/d/c/e)  3. El destino lee BRIEF.md
+ +---------------------+       +----------------------------------+       +---------------------------+
+ | Claude / Codex /    |  -->  | 1..3 lanzar (flujo rápido de 2   |  -->  | .sessiontower/handoff/    |
+ | Antigravity (local) |       | teclas), o c copiar / e exportar |       | <id>/BRIEF.md +           |
+ +---------------------+       +----------------------------------+       | TRANSCRIPT.md (enmascarado)|
+                                                                          +---------------------------+
 ```
 
-Al relevar una sesión, sessiontower inicia el agente destino con un mensaje breve (máximo 1.200 caracteres; carpeta y título se acortan u omiten si hace falta, y usa ruta absoluta si `sessiontower` no está en PATH) indicándole que ejecute `sessiontower show <ref> --transcript`. La sesión original no se toca.
+Al relevar una sesión, sessiontower prepara un paquete de dos niveles apto para sandboxes en `.sessiontower/handoff/<bundle-id>/`: `BRIEF.md` (máximo 24.000 caracteres, lectura única), `TRANSCRIPT.md` (historial completo enmascarado para consulta puntual) y `bundle.json` (hashes de integridad). Oculta `.sessiontower/` mediante `.git/info/exclude` sin tocar `.gitignore`, aplica permisos solo para el propietario (`0700`/`0600` en Unix; ACL `D:P` al crear en Windows), expira automáticamente a las 24 h (o al ejecutar `sessiontower relay --clean`) y recurre a una carpeta temporal del usuario o al modo legado `show <ref> --transcript` (`--no-bundle`) si el proyecto es de solo lectura.
 
-- **Sin conversiones frágiles.** No escribe formatos no documentados en la carpeta de otro agente; el destino lee un historial de texto versionado (equivalente al esquema JSON v1).
-- **Paginación para conversaciones largas.** Cada página tiene como máximo 20.000 caracteres e incluye el comando para la siguiente, respetando los límites de salida de los agentes.
-- **Enmascaramiento de secretos de mejor esfuerzo.** Los formatos conocidos (claves API, tokens, claves privadas, asignaciones `password=`) se sustituyen por `[secret masked]` en `list`, `search` y `show` (texto plano, `--json`, `--brief` y `--transcript`) y en el mensaje inicial de relevo. Revisa conversaciones sensibles antes de relevarlas con `sessiontower relay <ref> --to <agent> --print` y `sessiontower show <ref> --transcript`, y añade patrones propios en `relay.extra_secret_patterns`. La pantalla de la TUI no enmascara texto.
+- **Controles opcionales en el selector de relevo (2 teclas por defecto).** Pulsa `Tab` y luego `1`..`3` para lanzar de inmediato, o ajusta antes con `n` (nota guía), `s` (segmento: `Smart`, `Last 5`, `Last 15`, `Last 30`, `From top`, `Full`), `d` (carpeta de sesión o actual), `c` (copiar al portapapeles o OSC 52 en TTY SSH) y `e` (exportar archivo Markdown sin sobrescribir).
+- **Sin conversiones frágiles.** No escribe formatos no documentados en la carpeta de otro agente; el destino lee directamente el resumen y la transcripción enmascarada.
+- **Paginación de respaldo para conversaciones largas.** Con `--no-bundle` o si falla la creación del paquete, cada página tiene como máximo 20.000 caracteres y conserva `--last`/`--from-turn` en el comando siguiente.
+- **Enmascaramiento antes de truncar.** Los formatos conocidos (claves API, tokens, claves privadas, asignaciones `password=`) se sustituyen por `[secret masked]` antes de recortar títulos, huellas de herramientas, notas, resúmenes, transcripciones, portapapeles o exportaciones. Revisa conversaciones sensibles antes de relevarlas con `sessiontower relay <ref> --to <agent> --print` y `sessiontower show <ref> --transcript`, y añade patrones propios en `relay.extra_secret_patterns`. La pantalla de la TUI no enmascara texto.
 
 ## Agentes compatibles
 
@@ -167,7 +174,9 @@ Funciona sin archivo de configuración. Para personalizar, crea `config.toml` en
 - Linux / macOS: `$XDG_CONFIG_HOME/sessiontower/config.toml` (`~/.config/sessiontower/config.toml` por defecto; macOS también acepta `~/Library/Application Support/sessiontower/config.toml`)
 - Windows: `%APPDATA%\sessiontower\config.toml`
 
-Puedes usar `SESSIONTOWER_CONFIG` para otra ruta. Todas las claves están en [config.md](../specs/001-session-relay/contracts/config.md).
+Puedes usar `SESSIONTOWER_CONFIG` para otra ruta. Las claves base están en [config.md](../specs/001-session-relay/contracts/config.md), y los contratos de traspaso enriquecido (`[relay]`, CLI unificada, teclas y paquetes) están en [specs/002-relay-handoff/contracts/](../specs/002-relay-handoff/contracts/).
+
+- **Opciones `[relay]`:** `stage_bundle` (`true`), `brief_turns` (`8`), `clipboard_max_chars` (`32000`), `bundle_ttl_hours` (`24`), `max_bundles` (`50`) y `extra_secret_patterns` (`[]`).
 
 - **Idiomas:** `ui.language = "auto"` sigue el idioma del sistema y usa inglés si no hay traducción. Incluye `en`, `ko`, `ja`, `zh` y `es`.
 - **Temas y contraste:** `ui.theme = "auto"` detecta automáticamente el fondo de la terminal al iniciar (OSC 11). Cada color cumple contraste WCAG 4.5:1 y `NO_COLOR` desactiva el color.

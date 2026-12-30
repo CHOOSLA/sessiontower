@@ -74,10 +74,16 @@ sessiontower                               # 전체 화면 TUI 열기
 sessiontower list --json                   # 최신순 세션 목록 (JSON 스키마 v1)
 sessiontower search "dir:api login bug"    # TUI 필터와 동일한 검색
 sessiontower show claude:1f3a --brief      # 최근 턴 미리보기 요약
-sessiontower show claude:1f3a --transcript # 릴레이가 사용하는 페이지 분할 대화 기록
+sessiontower show claude:1f3a --transcript # 폴백 릴레이가 사용하는 페이지 분할 대화 기록
+sessiontower show claude:1f3a --transcript --last 5 # 최근 5턴만 출력 (--from-turn N 지원)
 sessiontower show claude:1f3a --json       # 정리된 전체 대화 기록 JSON
 sessiontower resume claude:1f3a            # 원래 에이전트와 폴더에서 이어 열기
-sessiontower relay claude:1f3a --to codex  # Codex로 인계 (--print는 명령만 출력)
+sessiontower relay claude:1f3a --to codex  # 2계층 번들 생성 후 Codex로 인계
+sessiontower relay claude:1f3a --copy      # 마스킹된 마크다운 인계 문서 복사 (클립보드/OSC 52)
+sessiontower relay claude:1f3a --output    # 마스킹된 마크다운 인계 문서 저장 (덮어쓰기 방지)
+sessiontower relay claude:1f3a --to codex --note "API 유지" --last 5 --cwd here
+sessiontower relay claude:1f3a --to codex --no-bundle --print  # 기존 명령 기반 드라이런
+sessiontower relay --clean                 # 추적 중인 인계 번들 즉시 삭제 및 레지스트리 정리
 sessiontower new codex                     # 현재 폴더에서 새 세션 시작
 ```
 
@@ -88,19 +94,20 @@ sessiontower new codex                     # 현재 폴더에서 새 세션 시�
 ## 인계 동작 원리
 
 ```text
-  1. 세션 선택                  2. Tab 후 대상 에이전트 선택         3. 대상 에이전트가 기록 읽기
- +--------------------+       +----------------------------+       +---------------------------+
- | Claude / Codex /   |  -->  | Codex, Antigravity 또는    |  -->  | 실행: sessiontower show   |
- | Antigravity (로컬) |       | Claude Code 선택 (1..3)    |       | <ref> --transcript        |
- +--------------------+       +----------------------------+       | page 1/n .. n/n (마스킹)  |
-                                                                   +---------------------------+
+  1. 세션 선택                  2. Tab (선택: n/s/d/c/e)           3. 대상 에이전트가 BRIEF.md 읽기
+ +--------------------+       +----------------------------------+       +---------------------------+
+ | Claude / Codex /   |  -->  | 1..3 즉시 실행(2키 기본) 또는    |  -->  | .sessiontower/handoff/    |
+ | Antigravity (로컬) |       | c 복사 / e 파일 내보내기         |       | <id>/BRIEF.md +           |
+ +--------------------+       +----------------------------------+       | TRANSCRIPT.md (마스킹)    |
+                                                                         +---------------------------+
 ```
 
-세션을 넘기면 대상 에이전트를 짧은 시작 메시지(최대 1,200자, 길면 폴더와 제목을 줄이거나 생략하며 PATH에 없으면 절대 경로 사용)와 함께 실행하고 `sessiontower show <ref> --transcript`를 실행해 대화를 읽도록 요청합니다. 원래 세션 파일은 건드리지 않으므로 양쪽 스레드에서 계속 작업할 수 있습니다.
+세션을 넘기면 대상 작업 공간에 샌드박스 친화적인 2계층 인계 번들(`.sessiontower/handoff/<bundle-id>/`)을 생성합니다. `BRIEF.md`(최대 24,000자, 1회 읽기), `TRANSCRIPT.md`(필요 시 조회하는 전체 마스킹 기록), `bundle.json`(무결성 해시)을 담고 추적 중인 `.gitignore`는 건드리지 않은 채 `.git/info/exclude`에만 `.sessiontower/`를 추가합니다. 소유자 전용 권한(Unix `0700`/`0600`, Windows 생성 시점 `D:P` ACL)을 적용하고 24시간 뒤 자동 정리(또는 `sessiontower relay --clean`)하며, 읽기 전용 폴더에서는 사용자 임시 폴더 또는 기존 `show <ref> --transcript` 명령 모드(`--no-bundle`)로 자동 폴백합니다.
 
-- **취약한 포맷 변환 없음.** 문서화되지 않은 세션 포맷으로 다른 에이전트 저장소에 직접 쓰지 않고, 버전이 관리되는 깔끔한 텍스트 대화 기록(JSON 스키마 v1과 호환)을 받는 에이전트가 직접 읽습니다.
-- **긴 대화를 위한 페이지 분할.** 출력은 최대 20,000자 단위 페이지로 나뉘며 각 페이지 끝에 다음 페이지 명령이 붙어 에이전트의 명령 출력 한도를 넘지 않습니다.
-- **최선 노력 비밀값 마스킹.** 알려진 형식(API 키, 액세스 토큰, 개인 키, `password=` 할당)은 `list`, `search`, `show` 출력(일반 텍스트, `--json`, `--brief`, `--transcript`)과 릴레이 시작 메시지에서 `[secret masked]`로 가려집니다. 알려지지 않은 형식은 그대로 전달되므로 민감한 대화는 인계 전에 `sessiontower relay <ref> --to <agent> --print`와 `sessiontower show <ref> --transcript`로 확인하고, 필요하면 `relay.extra_secret_patterns`에 정규식을 추가하세요. TUI 화면 자체에는 마스킹을 적용하지 않습니다.
+- **릴레이 피커 선택 제어 (2키 기본 유지).** `Tab` 후 `1`..`3`을 누르면 바로 인계되며, 실행 전에 `n`(안내 지시문), `s`(턴 슬라이스: `Smart`, `Last 5`, `Last 15`, `Last 30`, `From top`, `Full`), `d`(세션 폴더/현재 폴더 전환), `c`(클립보드 또는 SSH TTY OSC 52 복사), `e`(덮어쓰기 없는 마크다운 파일 저장)를 사용할 수 있습니다.
+- **취약한 포맷 변환 없음.** 문서화되지 않은 세션 포맷으로 다른 에이전트 저장소에 직접 쓰지 않고, 마스킹된 요약과 기록 파일을 받는 에이전트가 직접 읽습니다.
+- **긴 대화를 위한 페이지 분할 폴백.** `--no-bundle` 또는 스테이징 실패 시 최대 20,000자 단위 페이지로 나누며, 각 페이지 끝에 `--last`/`--from-turn`을 유지한 다음 페이지 명령을 붙입니다.
+- **절단 이전 비밀값 마스킹.** 알려진 형식(API 키, 액세스 토큰, 개인 키, `password=` 할당)은 제목, 툴 발자국, 노트, 브리프, 대화 기록, 클립보드 복사, 파일 내보내기에서 길이 제한으로 자르기 전에 `[secret masked]`로 가려집니다. 알려지지 않은 형식은 그대로 전달되므로 민감한 대화는 인계 전에 `sessiontower relay <ref> --to <agent> --print`와 `sessiontower show <ref> --transcript`로 확인하고, 필요하면 `relay.extra_secret_patterns`에 정규식을 추가하세요. TUI 화면 자체에는 마스킹을 적용하지 않습니다.
 
 ## 지원 에이전트
 
@@ -167,7 +174,9 @@ sessiontower new codex                     # 현재 폴더에서 새 세션 시�
 - Linux / macOS: `$XDG_CONFIG_HOME/sessiontower/config.toml` (기본 `~/.config/sessiontower/config.toml`; macOS는 `~/Library/Application Support/sessiontower/config.toml`도 허용)
 - Windows: `%APPDATA%\sessiontower\config.toml`
 
-`SESSIONTOWER_CONFIG` 환경 변수로 다른 경로를 지정할 수 있습니다. 모든 키 설명은 [config.md](../specs/001-session-relay/contracts/config.md)를 참고하세요.
+`SESSIONTOWER_CONFIG` 환경 변수로 다른 경로를 지정할 수 있습니다. 기본 키 설명은 [config.md](../specs/001-session-relay/contracts/config.md)에, 리치 인계 규격(`[relay]`, 통합 CLI, 피커 키, 번들 포맷)은 [specs/002-relay-handoff/contracts/](../specs/002-relay-handoff/contracts/)에 있습니다.
+
+- **`[relay]` 옵션:** `stage_bundle`(`true`), `brief_turns`(`8`), `clipboard_max_chars`(`32000`), `bundle_ttl_hours`(`24`), `max_bundles`(`50`), `extra_secret_patterns`(`[]`).
 
 - **언어:** `ui.language = "auto"`는 OS 언어를 따르며 미지원 언어는 영어로 표시합니다. 기본 제공 언어는 `en`, `ko`, `ja`, `zh`, `es`입니다.
 - **테마와 대비:** `ui.theme = "auto"`는 실행 시 터미널 배경 밝기(OSC 11)를 감지합니다. 모든 색은 WCAG 4.5:1 대비를 검사하며 `NO_COLOR`는 색상을 끕니다.
